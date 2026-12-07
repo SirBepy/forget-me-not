@@ -1,5 +1,14 @@
 {
   "name": "never-say-it-twice",
   "version": "0.1.0",
-  "description": "My entry for the Never say it twice challenge."
+  "description": "Keeps what was decided in a project, with who, when and why, and brings it back when the work touches it.",
+  "userConfig": {
+    "knowledge_dir": {
+      "type": "string",
+      "title": "Where the knowledge is kept",
+      "description": "A folder for the project notes. A relative path is inside the project; an absolute path outside it gets one subfolder per project.",
+      "default": "knowledge",
+      "required": false
+    }
+  }
 }

@@ -1,0 +1,183 @@
+"""Where things live, and the only way anything is written: scanned, atomic, under one lock."""
+import contextlib
+import datetime
+import fcntl
+import getpass
+import json
+import os
+import subprocess
+import tempfile
+import time
+
+from . import redact
+
+DEFAULT_DIR = "knowledge"
+# Session fields that hold the plugin's own note names and paths.
+NAME_KEYS = ("id", "raw", "last_raw", "shown", "transcript")
+
+
+class SecretFound(Exception):
+    pass
+
+
+def _git(cwd, *args):
+    try:
+        run = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="replace", timeout=5)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return ""
+    return run.stdout.strip() if run.returncode == 0 else ""
+
+
+class Project:
+    """One project, resolved once per hook run."""
+
+    def __init__(self, start, transcript=None):
+        start = os.path.realpath(start)
+        top = _git(start, "rev-parse", "--show-toplevel")
+        # A home folder under git would otherwise swallow every project below it.
+        self.root = os.path.realpath(top) if top and os.path.realpath(top) != os.path.expanduser("~") else start
+        self.knowledge = self._knowledge_dir()
+        self.state = os.path.join(self.knowledge, ".state")
+        self.transcript = transcript
+        self._known = None
+
+    def _knowledge_dir(self):
+        setting = (os.environ.get("NSIT_KNOWLEDGE_DIR") or os.environ.get("CLAUDE_PLUGIN_OPTION_KNOWLEDGE_DIR")
+                   or DEFAULT_DIR).strip()
+        setting = os.path.expanduser(setting)
+        if not os.path.isabs(setting):
+            return os.path.realpath(os.path.join(self.root, setting))
+        setting = os.path.realpath(setting)
+        if (setting + os.sep).startswith(self.root + os.sep):
+            return setting
+        # A shared place outside the project keeps one folder per project.
+        return os.path.join(setting, os.path.basename(self.root))
+
+    @property
+    def known(self):
+        if self._known is None:
+            self._known = redact.known_values(self.root, self.transcript)
+        return self._known
+
+    def learn(self, text):
+        """Values flagged anywhere in `text` stay secret everywhere else, with or without a telling word."""
+        spans = redact.find_spans(text, self.known, self.root)
+        found = [v for v in redact.carried(text, spans) if len(v) >= 6]
+        self._known = sorted(set(self.known) | set(found), key=len, reverse=True)
+
+    def clean(self, text):
+        return redact.redact(text, self.known, self.root)
+
+    def speaker(self):
+        name = _git(self.root, "config", "user.name")
+        if not name:
+            try:
+                name = getpass.getuser()
+            except (KeyError, OSError):
+                name = ""
+        return name if name and redact.is_clean(name) else "the person"
+
+    def show(self, path):
+        """A path as Claude should see it."""
+        rel = os.path.relpath(path, self.root)
+        return path if rel.startswith("..") else rel.replace(os.sep, "/")
+
+    def write(self, path, text):
+        """The one write function. A file that would hold a secret is not written."""
+        if not redact.is_clean(text, self.known, self.root):
+            raise SecretFound(os.path.basename(path))
+        _replace(path, text)
+
+    def ensure_state(self):
+        ignore = os.path.join(self.state, ".gitignore")
+        if not os.path.exists(ignore):
+            self.write(ignore, "*\n")
+
+    @contextlib.contextmanager
+    def lock(self, wait=10.0):
+        """One writer at a time. The system frees the lock when its holder dies, so none goes stale."""
+        self.ensure_state()
+        with open(os.path.join(self.state, "lock"), "a") as handle:
+            deadline = time.time() + wait
+            while True:
+                try:
+                    fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.time() > deadline:
+                        raise TimeoutError("the notes folder is locked")
+                    time.sleep(0.05)
+            yield
+
+    def session_path(self, session):
+        safe = "".join(c for c in str(session) if c.isalnum() or c in "-_") or "unknown"
+        return os.path.join(self.state, "sessions", safe + ".json")
+
+    def read_session(self, session):
+        data = read_json(self.session_path(session))
+        data.setdefault("pending", [])
+        data.setdefault("recent", [])
+        data.setdefault("shown", [])
+        data.setdefault("summary", "")
+        return data
+
+    def write_session(self, session, data):
+        # Not scanned as one blob: JSON joins lines. Every string in it is cleaned instead.
+        _replace(self.session_path(session), json.dumps(self._clean_tree(data), indent=1) + "\n")
+
+    def _clean_tree(self, value, name=False):
+        if isinstance(value, str):
+            return value if name and redact.is_name(value, self.known) else self.clean(value)[0]
+        if isinstance(value, list):
+            return [self._clean_tree(item, name) for item in value]
+        if isinstance(value, dict):
+            return {key: self._clean_tree(item, key in NAME_KEYS) for key, item in value.items()}
+        return value
+
+    def sessions(self):
+        folder = os.path.join(self.state, "sessions")
+        if not os.path.isdir(folder):
+            return []
+        return [name[:-5] for name in sorted(os.listdir(folder)) if name.endswith(".json")]
+
+    def log(self, message):
+        """Errors, for whoever debugs the plugin. Cleaned like everything else."""
+        try:
+            self.ensure_state()
+            # Cleaned before it is cut: a cut key would no longer look like one.
+            line = self.clean(f"{now()} {message}")[0][:600].replace("\n", " | ")
+            with open(os.path.join(self.state, "log.txt"), "a", encoding="utf-8", errors="replace") as out:
+                out.write(line + "\n")
+        except OSError:
+            pass
+
+
+def _replace(path, text):
+    """Atomic: a reader sees the old file or the new one, never half of it."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8", errors="replace", newline="\n") as out:
+            out.write(text)
+        os.chmod(temp, 0o644)
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+
+def read_json(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def now():
+    return datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def today():
+    return datetime.date.today().isoformat()
