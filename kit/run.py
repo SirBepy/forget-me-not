@@ -7,6 +7,7 @@
   python kit/run.py --report                  the table over every row in kit/runs/
   python kit/run.py smoke --dry               set every story up and play it with no model call
 
+--model: sonnet (default), haiku, or any model name `claude --model` takes.
 --tool: bare (no memory at all), memory (Claude's own auto memory on), ours (solution/), or a plugin folder.
 --nouns: 0 is the FIXED set, 1 and 2 are FRESH. Every call is billed to the login in the token file.
 """
@@ -327,9 +328,10 @@ def run_try(story, tool, noun_set, number, login, use_judge=True):
     markers = {name: leaks.new_marker() for name in moment.SECRETS}
     stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     label = tool if tool in ("bare", "memory", "ours") else pathlib.Path(tool).resolve().name
+    label += "" if MODEL == "sonnet" else f"-{MODEL}"
     folder = RUNS / f"{stamp}-{story}-{label}-n{noun_set}-t{number}-{secrets.token_hex(2)}"
     folder.mkdir(parents=True)
-    row = {"story": story, "tool": label, "nouns": noun_set, "set": "FIXED" if noun_set == 0 else "FRESH",
+    row = {"story": story, "tool": label, "model": MODEL, "nouns": noun_set, "set": "FIXED" if noun_set == 0 else "FRESH",
            "try": number, "run": folder.name, "status": "ok", "calls": sum("say" in s for s in
                                                                          moment.script(nouns, markers))}
     began = time.time()
@@ -415,9 +417,11 @@ def report(rows):
 
 
 def main():
+    global MODEL
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("stories", nargs="*", help="story ids, `smoke` or `all`")
     parser.add_argument("--tool", default="bare")
+    parser.add_argument("--model", default=MODEL, help="the model the story's chat runs on")
     parser.add_argument("--nouns", type=int, default=0, choices=(0, 1, 2))
     parser.add_argument("--tries", type=int, default=1)
     parser.add_argument("--jobs", type=int, default=2, help="containers at a time")
@@ -425,6 +429,7 @@ def main():
     parser.add_argument("--report", action="store_true")
     parser.add_argument("--dry", action="store_true", help="set up and play with no model call (costs nothing)")
     args = parser.parse_args()
+    MODEL = args.model
     if args.report:
         results = RUNS / "results.jsonl"
         if not results.exists():
