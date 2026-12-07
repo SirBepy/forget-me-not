@@ -9,8 +9,9 @@ import datetime
 import hashlib
 import os
 import re
+import shlex
 
-from . import actions, ends, notes, redact, store
+from . import actions, ends, notes, redact, store, upkeep
 
 KEEP = 5
 STEER_DAYS = 30
@@ -48,6 +49,28 @@ def _work(command):
                     and base not in COMMON:
                 out.add(base)
     return out
+
+
+def _pieces(command):
+    """The words a command is about, also those inside a name: `test-old.sh` is about "test"."""
+    whole = _work(command)
+    return whole | {p for word in whole for p in re.split(r"[-_.:]", word) if len(p) > 2 and p not in COMMON}
+
+
+def _statuses(command, output):
+    """(command, exit code, what it printed) for each part of a chain that echoes its own `$?` right after it."""
+    parts, found, at = actions.chain(command), [], 0
+    for (ran, _, before, after), (echo, _, _, _) in zip(parts, parts[1:]):
+        text = " ".join(echo[1:])
+        # After a pipe or && the number is not this command's alone.
+        if echo[:1] != ["echo"] or text.count("$?") != 1 or before not in ("", ";") or after != ";":
+            continue
+        head, tail = text.split("$?")
+        hit = re.compile(rf"(?m)^{re.escape(head)}(\d{{1,3}}){re.escape(tail)}\r?$").search(output, at)
+        if hit:
+            found.append((shlex.join(ran), int(hit.group(1)), output[at:hit.start()].strip()))
+            at = hit.end()
+    return found
 
 
 def _runs_something(command):
@@ -168,6 +191,7 @@ def retire(project, note, why):
     except (OSError, store.SecretFound):
         return
     _forget_record(project, _alone(note["command"]) or norm(note["command"]))
+    upkeep.unwrite(project, note.get("fix", ""), why)
 
 
 def sweep(project):
@@ -212,10 +236,12 @@ def failed(project, session_id, command, error):
         project.write_session(session_id, session)
 
 
-def succeeded(project, session_id, command, output=""):
+def succeeded(project, session_id, command, output="", part=False):
+    """`part` is one command of a chain whose own exit code the chain printed: the chain is already in `ran`."""
     raw, one_line = str(command), "\n" not in str(command).strip()
     command = norm(command)
     alone = _alone(raw)
+    statuses = [] if alone else _statuses(raw, output)
     # Alone or joined by && alone, exit 0 proves every part of it.
     if not re.search(r"[;|\n]", raw.strip()):
         _forget_record(project, alone or command)
@@ -225,7 +251,7 @@ def succeeded(project, session_id, command, output=""):
     with project.lock():
         session = project.read_session(session_id)
         # As it ran: with the line breaks, a comment line still ends where it did.
-        session["ran"] = (session["ran"] + [raw])[-30:]
+        session["ran"] = (session["ran"] + ([] if part else [raw]))[-30:]
         left, turn = [], _pending_turn(session)
         if turn is not None and _runs_something(command):
             if alone:
@@ -234,16 +260,24 @@ def succeeded(project, session_id, command, output=""):
                 # A chain or pipe can exit 0 with a broken part in it; only its words tell.
                 turn["chains"] = (turn.get("chains", []) +
                                   [{"command": command, "output": _clean_error(project, output)[-400:]}])[-4:]
-        for past in session["failed"]:
+        # A chain that tells its parts' exit codes is paired part by part below, not as a whole.
+        for past in [] if statuses else session["failed"]:
             if _simple(past["command"]) == _simple(command):
                 continue  # it works as it is: a one-off, not a lesson
             # Looking at the script that failed (cat, grep) is not a way of doing its job.
-            if turn is not None and one_line and _runs_something(command) and _work(past["command"]) & _work(command):
+            if turn is not None and one_line and _runs_something(command) \
+                    and _pieces(past["command"]) & _pieces(command):
                 turn["fixes"] = (turn.get("fixes", []) + [dict(past, fix=command)])[-KEEP:]
             else:
                 left.append(past)
-        session["failed"] = left
+        if not statuses:
+            session["failed"] = left
         project.write_session(session_id, session)
+    for one, code, text in statuses:
+        if code:
+            failed(project, session_id, one, f"Exit code {code}\n{text or output.strip()}"[-2000:])
+        else:
+            succeeded(project, session_id, one, part=True)
 
 
 def _write(project, item, command, fix, speaker, today):

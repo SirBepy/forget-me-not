@@ -52,9 +52,12 @@ A rule is something you told Claude, or a line of `CLAUDE.md`. Those code can ch
 
 - Held back: only a command Claude chose itself, and only for a failure seen on your machine. It needs a known
   working command, or three failures with nothing changed in between.
-- Lifted when it works again, its script changes, the working one fails too, or after 30 days.
+- Lifted when it works again, its script changes, the working one fails too, or after 30 days. A `CLAUDE.md` line the
+  plugin itself rewrote to give the working command then goes back to what it said.
 - Failures that look temporary or are yours to fix (network, lock, timeout, login, missing key) never hold anything
   back.
+- A command chain that exits 0 hides the failure inside it. Where Claude printed the exit code (`; echo $?`) code
+  reads it; otherwise the note-taker reads the output.
 
 ### AGENTS.md
 

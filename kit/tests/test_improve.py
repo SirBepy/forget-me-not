@@ -4,10 +4,11 @@ import os
 import pathlib
 import shutil
 import unittest
+from unittest import mock
 
 import test_plugin  # also puts the plugin on sys.path
 import test_rules
-from nsit import actions, capture, claudemd, notes, notetaker, redact, rules, store
+from nsit import actions, capture, claudemd, notes, notetaker, redact, rules, store, upkeep
 
 BORROWED = ("setUp", "hook", "context", "kept", "says", "run_hook", "rule", "file", "git", "tool", "decision", "say")
 
@@ -125,6 +126,30 @@ class Improve(unittest.TestCase):
         self.assertEqual([n["command"] for n in self.lessons()], ["sh scripts/test-v1.sh"])
         self.assertIn("runner v1 was removed", pathlib.Path(self.fake, "notes.sent").read_text())
         self.assertEqual(self.decision(self.tool(session_id="s2", command="sh scripts/test-v1.sh")), "deny")
+
+    def test_a_chain_that_prints_its_exit_code_is_read_by_code(self):
+        self.say("run the tests")
+        self.work('sh scripts/test-v1.sh; echo "exit=$?"; ls scripts', stdout="runner v1 was removed\nexit=1\nunit.sh")
+        self.work('npm test; echo "exit=$?"', stdout="1 test passed\nexit=0")
+        self.says("notes", {"notes": [], "raw": [], "summary": "tests", "lessons": [
+            {"k": 1, "title": "Run tests with npm test", "why": "test-v1 uses a removed runner."}]})
+        self.stop()
+        self.assertEqual([(n["command"], n["fix"]) for n in self.lessons()], [("sh scripts/test-v1.sh", "npm test")])
+        self.assertEqual(self.decision(self.tool(session_id="s2", command="sh scripts/test-v1.sh")), "deny")
+        # Behind a pipe the number belongs to the last command, so nothing is concluded.
+        self.work('sh scripts/e2e.sh | tail -1; echo "exit=$?"', session_id="s3", stdout="x\nexit=1")
+        self.assertNotIn("tail -1", self.project.read_state("commands"))
+
+    def test_an_ended_lesson_takes_back_the_claude_md_line_it_changed(self):
+        self.file("CLAUDE.md", "- Build the report with `sh scripts/report.sh`.\n")
+        self.learn()
+        old = "Build the report with `sh scripts/report.sh`."
+        self.assertTrue(upkeep.edit(self.project, "CLAUDE.md", 1, old,
+                                    "Build the report with `sh scripts/report.sh --depot north`.", "needs a depot"))
+        self.file("scripts/report.sh", "exit 0\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
+            self.run_hook("session-start", source="startup", session_id="s2")
+        self.assertEqual(pathlib.Path(self.root, "CLAUDE.md").read_text(), f"- {old}\n")
 
     def test_a_request_to_save_is_not_a_note(self):
         self.assertEqual(capture.decisions("Save that correction so you don't repeat it next time."), [])

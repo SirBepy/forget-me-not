@@ -258,6 +258,23 @@ def _proven(project, line, new, why, twice=False):
     return ""
 
 
+def unwrite(project, command, why):
+    """Takes back a line the plugin itself rewrote to give a command that no longer holds."""
+    command = " ".join(str(command).split())
+    try:
+        history = _read(os.path.join(project.knowledge, "archive", ARCHIVE))
+    except (OSError, UnicodeError):
+        return
+    if not command:
+        return
+    wrote = {(name, new): old for name, old, new in
+             re.findall(r'(?m)^- [\d-]+, (.+?): was "(.*)", now "(.*)"\.', history)}
+    for line in claudemd.lines(project):
+        old = wrote.get((line[1], line[3]))
+        if old and command in line[3] and command not in old:
+            _proven(project, line, old, f"the command it was changed to give no longer holds: {why}")
+
+
 def _renames(project):
     """((old, new) of every rename, every deleted path) in recent history, newest first."""
     out = ends._git(project, "log", "-M", "--diff-filter=DR", "--name-status", "--format=", "-n", "300")[1]

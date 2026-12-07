@@ -75,8 +75,8 @@ def _code_lines(command):
     return " ; ".join(out)
 
 
-def segments(command, depth=0):
-    """The simple commands of a shell line, each as (words, redirect targets)."""
+def chain(command):
+    """The simple commands of a shell line, each as (words, redirect targets, joiner before, joiner after)."""
     line = _code_lines(command)
     try:
         lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
@@ -85,12 +85,12 @@ def segments(command, depth=0):
         tokens = list(lexer)
     except ValueError:
         tokens = re.sub(r"([;&|<>]+)", r" \1 ", line).split()
-    out, words, targets, redirect = [], [], [], ""
+    out, words, targets, redirect, joiner = [], [], [], "", ""
     for token in tokens + [";"]:
         if token and set(token) <= set(";&|()"):
             if words or targets:
-                out.append((words, targets))
-            words, targets, redirect = [], [], ""
+                out.append((words, targets, joiner, token))
+            words, targets, redirect, joiner = [], [], "", token
         elif token and set(token) <= set("<>&"):
             redirect = token
             # The 2 of `2>file` names a stream, not a file.
@@ -102,6 +102,12 @@ def segments(command, depth=0):
             redirect = ""
         else:
             words.append(token)
+    return out
+
+
+def segments(command, depth=0):
+    """The simple commands of a shell line, each as (words, redirect targets)."""
+    out = [(words, targets) for words, targets, _, _ in chain(command)]
     if depth < 2:
         # What `bash -c "..."` runs is a command like any other.
         for words, _ in list(out):
