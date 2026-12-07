@@ -15,10 +15,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from nsit import hooks, store  # noqa: E402
 
-EVENTS = {"session-start": hooks.session_start, "prompt": hooks.prompt, "stop": hooks.stop, "pre-tool": hooks.pre_tool}
+EVENTS = {"session-start": hooks.session_start, "prompt": hooks.prompt, "stop": hooks.stop, "pre-tool": hooks.pre_tool,
+          "post-tool": hooks.post_tool, "tool-failed": hooks.tool_failed}
 
 
-BACKGROUND = {"file": hooks.file_later, "catch-up": hooks.catch_up_later}
+BACKGROUND = {"file": hooks.file_later, "catch-up": hooks.catch_up_later, "rules": hooks.read_rules_later}
 
 
 def main(args):

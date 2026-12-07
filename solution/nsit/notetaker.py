@@ -1,28 +1,17 @@
 """The note-taker: one separate model call that reads the redacted turn and writes real notes.
 
-The call is a nested `claude -p` on the person's own login. It gets no tools, no settings, no plugin and no
-session file, and its input goes over stdin.
 """
 import datetime
-import json
-import os
-import subprocess
-import tempfile
 import time
 
-from . import notes, redact, store
+from . import claudemd, ends, lessons, model, notes, redact, rules, store
 
-MODEL = "sonnet"
 CLAIM_SECONDS = 150
 # A turn that keeps failing is let go: its raw note stays, and no later session pays for it again.
 MAX_TRIES = 3
 BATCH = 12
 # An unanswered turn younger than this may belong to a chat that is still working on it.
 LIVE_SECONDS = 900
-# Set by Claude Code for hooks. The nested call must not think it is part of the session that started it.
-SESSION_VARS = ("CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_CHILD_NOTES_DIR",
-                "CLAUDE_ENV_FILE", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DATA", "CLAUDE_PROJECT_DIR")
-
 SYSTEM = """You are the note-taker for one software project. You read an excerpt of a chat between a person and a \
 coding assistant and keep only what a later session will need: decisions, standing rules, and facts about how this \
 project works that the person told.
@@ -51,6 +40,27 @@ matters, including words for the task itself (for a package manager choice: inst
 Raw notes are quick captures made by code. For each raw note id answer "merged" (one of your notes covers it), \
 "drop" (it is not worth keeping) or "keep".
 
+For a note of type rule also say what a program can check, from the person's words only:
+- keep_out: paths that must not be changed ("leave src/x/ alone", "freeze", "never hand-edit")
+- no_commands: when something must not be run, each entry the words one such command must all contain ("deploy", \
+"release", "git push --force"); a preference such as "use X" is not a ban
+- allow_commands: the proper way the person named instead
+- days: weekdays the rule is limited to
+- judge: true when it is about how code under particular folders must be written and no program could check that; \
+then give folders
+- until_date: the last day it holds, as YYYY-MM-DD ("until the 12th" is the 12th of the coming month or this one); \
+until_branch: the branch whose merge ends it; until_gone: the path whose removal ends it; until_other: any other \
+end condition, in words
+
+An allowance for one time only, or an answer to "still want to?", is not a rule or a decision: the plugin records \
+those itself. Never reopen a note marked ended unless the person states the rule again. Do not repeat a line that \
+is already in CLAUDE.md.
+
+lessons: only for entries under "Commands that failed and then worked", by their number k. Keep one when the two \
+commands did the same job and the failure would happen again (a missing setting, a wrong tool), never for a one-off \
+such as a timeout or a busy lock. title: how to run it. why: why the first way failed. match: words a later request \
+would use for this job.
+
 Never write passwords, keys, tokens or other secret values. "[withheld]" marks something removed: do not guess it. \
 A decision that is about a secret says "value withheld".
 
@@ -58,58 +68,40 @@ summary: at most 3 sentences on what this chat is about so far, for your next ca
 
 Most turns hold nothing worth keeping: return no notes then."""
 
-_STRING = {"type": "string"}
-_STRINGS = {"type": "array", "items": _STRING}
+_NOTE = {
+    "type": "object", "required": ["title", "type", "who", "when", "why", "what", "topics", "match"],
+    "properties": {"id": model.STRING, "title": model.STRING, "type": {"enum": ["decision", "rule", "fact"]},
+                   "who": model.STRING, "when": model.STRING, "why": model.STRING, "what": model.STRING,
+                   "quote": model.STRING, "topics": model.STRINGS, "folders": model.STRINGS, "match": model.STRINGS,
+                   "links": model.STRINGS, "judge": model.BOOL,
+                   **{key: model.STRINGS for key in notes.CHECK_LISTS}, **{key: model.STRING for key in notes.UNTIL}}}
 SCHEMA = {
     "type": "object",
     "required": ["notes", "raw", "summary"],
     "properties": {
-        "summary": _STRING,
-        "raw": {"type": "array", "items": {"type": "object", "required": ["id", "verdict"],
-                                           "properties": {"id": _STRING, "verdict": {"enum": ["merged", "drop", "keep"]}}}},
-        "notes": {"type": "array", "maxItems": 8, "items": {
-            "type": "object", "required": ["title", "type", "who", "when", "why", "what", "topics", "match"],
-            "properties": {"id": _STRING, "title": _STRING, "type": {"enum": ["decision", "rule", "fact"]},
-                           "who": _STRING, "when": _STRING, "why": _STRING, "what": _STRING, "quote": _STRING,
-                           "topics": _STRINGS, "folders": _STRINGS, "match": _STRINGS, "links": _STRINGS}}},
+        "summary": model.STRING,
+        "raw": {"type": "array", "items": {"type": "object", "required": ["id", "verdict"], "properties": {
+            "id": model.STRING, "verdict": {"enum": ["merged", "drop", "keep"]}}}},
+        "notes": {"type": "array", "maxItems": 8, "items": _NOTE},
+        "lessons": {"type": "array", "items": {"type": "object", "required": ["k", "title", "why"], "properties": {
+            "k": {"type": "integer"}, "title": model.STRING, "why": model.STRING, "match": model.STRINGS}}},
     },
 }
 
 
 def call_model(project, text, timeout):
-    """The model's answer as a dict, or None. Any failure means no change."""
-    # Everything sent is redacted once more, and nothing goes if that still finds something.
-    text = project.clean(text)[0]
-    if not redact.is_clean(text, project.known, project.root) or text == redact.WITHHELD:
-        project.log("note-taker: input not clean, nothing sent")
-        return None
-    env = {k: v for k, v in os.environ.items() if k not in SESSION_VARS}
-    env["NSIT_CHILD"] = "1"
-    command = ["claude", "-p", "--model", os.environ.get("NSIT_MODEL") or MODEL, "--output-format", "json",
-               "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence",
-               "--system-prompt", SYSTEM, "--json-schema", json.dumps(SCHEMA)]
-    try:
-        with tempfile.TemporaryDirectory(prefix="nsit-") as empty:
-            run = subprocess.run(command, input=text, capture_output=True, text=True, timeout=timeout, env=env,
-                                 cwd=empty)
-        out = json.loads(run.stdout)
-        answer = out.get("structured_output")
-        if answer is None:
-            answer = json.loads(out.get("result") or "")
-        if run.returncode or out.get("is_error") or not isinstance(answer.get("notes"), list):
-            raise ValueError(str(out.get("result")) or run.stderr)
-    except (OSError, subprocess.SubprocessError, ValueError, AttributeError, TypeError) as error:
-        project.log(f"note-taker failed: {type(error).__name__} {error}")
-        return None
-    answer["cost_usd"] = out.get("total_cost_usd") or 0
-    return answer
+    return model.call(project, "note-taker", SYSTEM, SCHEMA, text, model.note_model(), timeout)
 
 
 def build_input(project, session, turns, existing, today):
     parts = [f"Today: {today}", f"Speaker (the person typing): {project.speaker()}",
              f"Topic list: {', '.join(notes.topics(existing)) or 'none yet'}", "", "Existing notes:"]
-    noted = [n for n in existing.values() if n.get("status") != "raw"]
-    parts += [f"- id {n['id']}: {n.get('title')} (who {n.get('who')}, when {n.get('when')})" for n in noted[:60]]
+    noted = [n for n in existing.values() if n.get("status") != "raw" and not n["id"].startswith("md-")]
+    parts += [f"- id {n['id']}: {n.get('title')} (who {n.get('who')}, when {n.get('when')})"
+              + (" (ended)" if n.get("status") == "ended" else "") for n in noted[:60]]
+    written = [line[3] for line in claudemd.lines(project)][:40]
+    if written:
+        parts += ["", "Already in CLAUDE.md:"] + [f"- {line[:200]}" for line in written]
     raw = [n for t in turns for n in [existing.get(t.get("raw", ""))] if n and n.get("status") == "raw"]
     if raw:
         parts += ["", "Raw notes:"] + [f"- id {n['id']}: {n.get('quote') or n.get('title')}" for n in raw]
@@ -123,6 +115,12 @@ def build_input(project, session, turns, existing, today):
     for turn in turns:
         parts += [f"--- said on {turn.get('day', today)}", f"Person: {turn.get('prompt', '')[:6000]}",
                   f"Assistant: {turn.get('answer', '')[:3000]}"]
+    fixes = [f for t in turns for f in t.get("fixes", [])]
+    if fixes:
+        parts += ["", "Commands that failed and then worked:"]
+        for number, pair in enumerate(fixes, 1):
+            parts += [f"k {number}: failed: {pair['command']}", f"  error: {pair['error'][-400:]}",
+                      f"  worked: {pair['fix']}"]
     return "\n".join(parts)
 
 
@@ -141,6 +139,23 @@ def _day(value, fallback):
         return fallback
 
 
+def _checks(project, note, item, old):
+    """What code may enforce for this note. An update never silently loosens a rule that is in force."""
+    if old.get("type") == "rule":
+        note["type"] = "rule"
+    for key in ("until_date", "until_branch", "until_gone", "until_other"):
+        value = project.clean(str(item.get(key) or ""))[0]
+        note[key] = "" if redact.WITHHELD in value else notes.one_line(value)[:200]
+    note["judge"] = "yes" if item.get("judge") is True else old.get("judge", "")
+    if note["type"] != "rule":
+        for key in (*notes.CHECK_LISTS, *notes.UNTIL, "judge"):
+            note[key] = []
+        return
+    for key in (*notes.CHECK_LISTS, *notes.UNTIL):
+        note[key] = note[key] or old.get(key) or []
+    note["history"] = old.get("history", [])
+
+
 def apply(project, answer, turns, today):
     """Writes the model's notes. Every field is redacted: the model's output is not trusted either."""
     existing = notes.load(project)
@@ -155,16 +170,21 @@ def apply(project, answer, turns, today):
             continue
         clean = {key: project.clean(str(item.get(key) or ""))[0] for key in ("title", "what", "why", "who", "quote")}
         clean = {key: value.replace(redact.WITHHELD, "(value withheld)").strip() for key, value in clean.items()}
-        for key in ("topics", "folders", "match", "links"):
+        for key in notes.LISTS:
             clean[key] = [v for v in (item.get(key) or [])
                           if isinstance(v, str) and redact.is_clean(v, project.known, project.root)]
         if not clean["title"] or clean["title"] == "(value withheld)":
             clean["title"] = f"Decision about {', '.join(clean['topics']) or 'a secret value'}, value withheld"
         note_id = item.get("id") if item.get("id") in existing else None
+        # An ended note is history: a rule stated again is a new note.
+        if note_id and existing[note_id].get("status") == "ended":
+            note_id = None
+        old = existing.get(note_id) or {}
         note = dict(clean, type=item.get("type") if item.get("type") in ("decision", "rule", "fact") else "decision",
                     status="noted", who=clean["who"] or speaker, when=_day(item.get("when"), said_on),
                     said_by=speaker, said_on=said_on,
                     links=[link for link in clean["links"] if link in existing and link != note_id])
+        _checks(project, note, item, old)
         # A raw note and the model's note about the same words are one note, updated in place.
         if not note_id:
             note_id = next((t["raw"] for t in turns if t.get("raw") in merged and t["raw"] not in used
@@ -183,6 +203,7 @@ def apply(project, answer, turns, today):
             project.log("a note was not written: it still held something secret")
         except OSError as error:
             project.log(f"a note was not written: {error}")
+    lessons.save(project, answer.get("lessons") or [], [f for t in turns for f in t.get("fixes", [])], speaker, said_on)
     raw_ids = {t.get("raw") for t in turns if t.get("raw")}
     for verdict in verdicts:
         note_id = verdict.get("id")
@@ -243,7 +264,11 @@ def file_turns(project, batch, timeout):
     if answer is not None:
         try:
             with project.lock():
-                apply(project, answer, turns, today)
+                written = apply(project, answer, turns, today)
+            # A branch or path is looked at while it is still there, so its end can be proven later.
+            for rule in rules.active(project):
+                if rule["id"] in written:
+                    ends.check(project, rule)
         except Exception as error:  # the turns must still be settled, or they are paid for again and again
             project.log(f"filing failed: {type(error).__name__} {error}")
             answer = None

@@ -3,8 +3,13 @@ import os
 import re
 
 MARK = "nsit: 1"
-LISTS = ("topics", "folders", "match", "links")
-FIELDS = ("type", "status", "title", "who", "when", "said_by", "said_on", "why", "topics", "folders", "match", "links")
+# What a rule can be checked against, and when it ends.
+CHECK_LISTS = ("keep_out", "no_commands", "allow_commands", "days")
+LISTS = ("topics", "folders", "match", "links") + CHECK_LISTS
+UNTIL = ("until_date", "until_branch", "until_gone", "until_other")
+FIELDS = ("type", "status", "title", "who", "when", "said_by", "said_on", "why", "topics", "folders", "match", "links",
+          *CHECK_LISTS, "judge", *UNTIL, "command", "fix")
+HISTORY = "## History"
 GENERIC = frozenset(
     "the a an and or of to in on at for with by we is are be use used using add not no our this that it as from do don "
     "does should must will can when what why how who code file files project change changes new now run make please "
@@ -21,40 +26,74 @@ def slug(title):
     return "-".join(words)[:60].strip("-") or "note"
 
 
-def _one_line(value):
+def one_line(value):
     return " ".join(str(value or "").split())
 
 
 def _list(values):
     out = []
     for value in values or []:
-        value = _one_line(value).replace(",", " ").replace("[", "").replace("]", "")
+        value = one_line(value).replace(",", " ")
         if value and value not in out:
             out.append(value)
     return out[:10]
+
+
+def until_text(note):
+    if note.get("until_date"):
+        return f"the end of {note['until_date']}"
+    if note.get("until_branch"):
+        return f"the {note['until_branch']} branch is merged"
+    if note.get("until_gone"):
+        return f"{note['until_gone']} is gone"
+    return one_line(note.get("until_other"))
+
+
+def check_text(note):
+    """What the plugin itself will stop, in words."""
+    out = []
+    if note.get("keep_out"):
+        out.append("no changes to " + ", ".join(note["keep_out"]))
+    if note.get("no_commands"):
+        out.append("do not run: " + ", ".join(note["no_commands"]))
+    if out and note.get("days"):
+        out.append("only on " + ", ".join(note["days"]))
+    return "; ".join(out)
 
 
 def render(note):
     lines = ["---", MARK]
     for field in FIELDS:
         if field in LISTS:
-            lines.append(f"{field}: [{', '.join(_list(note.get(field)))}]")
+            values = _list(note.get(field))
+            if values or field not in CHECK_LISTS:
+                lines.append(f"{field}: [{', '.join(values)}]")
         elif note.get(field):
-            lines.append(f"{field}: {_one_line(note[field])}")
-    lines += ["---", "", f"# {_one_line(note.get('title'))}", ""]
+            lines.append(f"{field}: {one_line(note[field])}")
+    lines += ["---", "", f"# {one_line(note.get('title'))}", ""]
     if note.get("what"):
         lines += [str(note["what"]).strip(), ""]
-    lines.append(f"- **Why:** {_one_line(note.get('why')) or 'no reason was given'}")
-    lines.append(f"- **Who:** {_one_line(note.get('who'))}")
+    lines.append(f"- **Why:** {one_line(note.get('why')) or 'no reason was given'}")
+    lines.append(f"- **Who:** {one_line(note.get('who'))}")
     lines.append(f"- **When:** {note.get('when')}")
-    lines.append(f"- **Source:** said in chat by {_one_line(note.get('said_by'))} on {note.get('said_on')}")
+    source = "seen in a chat with" if note.get("type") == "lesson" else "said in chat by"
+    lines.append(f"- **Source:** {source} {one_line(note.get('said_by'))} on {note.get('said_on')}")
     where = ", ".join(_list(note.get("folders")) + _list(note.get("topics"))) or "the whole project"
     lines.append(f"- **Applies to:** {where}")
+    if until_text(note):
+        lines.append(f"- **Until:** {until_text(note)}")
+    if check_text(note):
+        lines.append(f"- **Checked by the plugin:** {check_text(note)}")
+    if note.get("command"):
+        lines.append(f"- **Failed:** `{one_line(note['command'])}`")
+        lines.append(f"- **Worked:** `{one_line(note.get('fix'))}`")
     if note.get("quote"):
         lines += [""] + [f"> {line}" for line in str(note["quote"]).strip().splitlines()]
     links = _list(note.get("links"))
     if links:
         lines += ["", "Related: " + " ".join(f"[[{link}]]" for link in links)]
+    if note.get("history"):
+        lines += ["", HISTORY] + [f"- {one_line(entry)}" for entry in note["history"]]
     return "\n".join(lines) + "\n"
 
 
@@ -63,16 +102,19 @@ def parse(text):
     parts = text.split("---\n", 2)
     if len(parts) != 3 or parts[0].strip() or MARK not in parts[1].splitlines():
         return None
-    note = {"body": parts[2].strip(), "topics": [], "folders": [], "match": [], "links": []}
+    note = {"body": parts[2].strip(), **{key: [] for key in LISTS}}
     for line in parts[1].splitlines():
         key, colon, value = line.partition(":")
         if not colon or key.strip() == "nsit":
             continue
         key, value = key.strip(), value.strip()
         if key in LISTS:
-            note[key] = [v.strip() for v in value.strip("[]").split(",") if v.strip()]
+            value = value[1:-1] if value.startswith("[") and value.endswith("]") else value
+            note[key] = [v.strip() for v in value.split(",") if v.strip()]
         else:
             note[key] = value
+    _, mark, past = note["body"].partition(HISTORY + "\n")
+    note["history"] = [line[2:] for line in past.splitlines() if line.startswith("- ")] if mark else []
     return note
 
 
@@ -109,6 +151,18 @@ def save(project, note, note_id=None):
     note_id = note_id or free_id(project, note.get("title", ""))
     project.write(os.path.join(project.knowledge, note_id + ".md"), render(note))
     return note_id
+
+
+def amend(project, note_id, entry, status=None):
+    """Adds one dated line to a note's history, and can change its status. The rest of the file stays."""
+    path = os.path.join(project.knowledge, note_id + ".md")
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        text = handle.read()
+    if status:
+        text = re.sub(r"(?m)^status: .*$", f"status: {status}", text, count=1)
+    if HISTORY + "\n" not in text:
+        text = text.rstrip("\n") + f"\n\n{HISTORY}\n"
+    project.write(path, text.rstrip("\n") + f"\n- {one_line(entry)}\n")
 
 
 def archive(project, note_id, day):
@@ -149,6 +203,8 @@ def map_text(project, all_notes, cap=MAP_CAP):
     for index, note in enumerate(all_notes.values()):
         scope = ", ".join(note["folders"] + note["topics"])
         line = f"- {note.get('title', note['id'])[:110]}" + (f" [{scope}]" if scope else "")
+        if note.get("status") == "ended":
+            line += " (ended, no longer applies)"
         line += f" ({project.show(note['path'])})"
         if size + len(line) > cap:
             lines.append(f"- {len(all_notes) - index} older notes are not listed: search "
@@ -171,7 +227,7 @@ def words(text):
 def score(note, said, paths):
     """How strongly a note belongs to a message, command or set of file paths."""
     total = 0.0
-    for folder in note["folders"]:
+    for folder in note["folders"] + note.get("keep_out", []):
         folder = folder.strip("/").lower()
         if folder and any(("/" + p.lower().replace("\\", "/")).find("/" + folder + "/") >= 0
                           or p.lower().endswith(folder) for p in paths):

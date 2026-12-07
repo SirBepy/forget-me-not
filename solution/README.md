@@ -1,7 +1,7 @@
 # Never Say It Twice
 
-A Claude Code plugin that keeps what was decided in a project, with who said it, when and why, and brings
-it back when the work touches it.
+A Claude Code plugin that keeps what was decided in a project, with who said it, when and why, brings it
+back when the work touches it, and holds Claude to the rules.
 
 Needs Python 3.9 or later as `python3`, on macOS or Linux. Git is optional.
 
@@ -9,13 +9,38 @@ Needs Python 3.9 or later as `python3`, on macOS or Linux. Git is optional.
 
 | When | What happens |
 |---|---|
-| You send a message | Secrets are removed. A sentence that sounds like a decision is saved at once as a raw note. Notes that match your words are shown to Claude. |
-| Claude uses a tool | Notes that match the files or command are shown to Claude. A write that would put a secret into a kept file is refused. |
-| Claude finishes a turn | A separate model call reads the redacted turn and writes the real notes. |
-| A session starts | Turns left unfiled are filed, and Claude gets a short map: one line per note. |
+| A session starts | Turns left unfiled are filed. New `CLAUDE.md` lines are read as rules. Rules whose end is proven are ended. Claude gets a short map: one line per note. |
+| You send a message | Secrets are removed. A sentence that sounds like a decision is saved at once as a raw note. If the message goes against an earlier rule or decision, Claude is told to ask first. Matching notes are shown to Claude. |
+| Claude uses a tool | The call is checked against the rules (see below) and against commands that failed before. Matching notes are shown. A write that would put a secret into a kept file is refused. |
+| Claude finishes a turn | Guarded files are compared with how they were. A separate model call reads the redacted turn and writes the real notes. |
 
 In an interactive session all filing runs in the background. In `claude -p` it runs before the call
 returns, which takes a few seconds.
+
+## Rules
+
+A rule is something you told Claude in chat, or a line of `CLAUDE.md`. The ones code can check ("leave
+`src/legacy/` alone", "no deploys on Fridays", "never hand-edit `src/gen/`") are enforced:
+
+- **Remind, then stop.** The first time Claude goes against a rule it gets a reminder. Every later time,
+  in any session, the call is refused and Claude has to ask you, quoting who said it, when and why.
+- **A yes lets it through once.** The exception is written into the note's history. "This no longer applies"
+  ends the rule. Either way Claude says the plan changed.
+- **Every route.** Edits, shell commands (`rm`, redirects, `sed -i`, `git checkout`) and writing MCP tools
+  are checked before they run. Files changed some other way, for example by a script, are found when the turn
+  ends and Claude has to tell you.
+- **A judge for the rest.** A rule about how code in some folder must be written is checked by a small model
+  call, only for writes into that folder. After you overrule it twice it only reminds.
+- **Endings.** "Until Friday week" ends after that date. "Until the rewrite branch is merged" ends when the
+  branch's changes are in main, by a normal, rebase or squash merge. What code cannot prove, you are asked
+  about once.
+- **Only you loosen a rule.** If Claude tries to edit or delete a rule note or an enforced `CLAUDE.md` line,
+  Claude Code asks you.
+
+**Lessons.** When a command fails and another command doing the same job then works, that is noted. The next
+time the failing form would run, it is stopped once and Claude is shown what worked.
+
+The checks read commands as text. They catch ordinary work, not someone trying to get around them.
 
 ## What it writes, and where
 
@@ -27,16 +52,24 @@ the project gets one subfolder per project.
 |---|---|---|
 | `knowledge/*.md` | One note per file: what, who, when, why, where it applies, `[[links]]`. Open the folder in Obsidian to see the graph. | yours to commit |
 | `knowledge/archive/` | Earlier versions of notes that changed. Never loaded on its own. | yours to commit |
-| `knowledge/.state/` | Turns waiting to be filed, the last two turns and a short summary per session (all redacted), which notes were shown, what the note-taker cost, an error log. | ignored by its own `.gitignore` |
+| `knowledge/.state/` | Turns waiting to be filed, the last two turns and a short summary per session (all redacted), which notes were shown, how often each rule was broken, how `CLAUDE.md` lines were read, content hashes of guarded files, an error log. | ignored by its own `.gitignore` |
 
 It does not edit `CLAUDE.md`, your settings or your code.
 
 ## Network and model calls
 
-The only call is the note-taker: `claude -p` on your own login, started with no tools, no settings, no
-plugins and no session file. It receives the redacted turn, the last two turns, and the titles of existing
-notes. It costs usage on your account (about $0.007 for a short turn with the default model, `sonnet`).
-Set `NSIT_MODEL` to use another model. The plugin makes no other network call.
+Every call is `claude -p` on your own login, started with no tools, no settings, no plugins and no session
+file. Everything sent is redacted first. It costs usage on your account.
+
+| Call | When | It receives | Model |
+|---|---|---|---|
+| Note-taker | after a turn that said something | the turn, the last two, titles of notes, `CLAUDE.md` lines, failed commands and their errors | `sonnet` |
+| Reading rules | once per new or changed `CLAUDE.md` line | those lines | `sonnet` |
+| Clash check | a message that shares words or files with a rule or decision | those rules and decisions, your message, the end of Claude's last reply | `sonnet` |
+| Judge | a write into the folder of a rule code cannot check | the rule and the new text | `haiku` |
+
+`NSIT_MODEL` changes all four, `NSIT_JUDGE_MODEL` only the judge. A call that fails changes nothing: rules
+code can check are still checked. The plugin makes no other network call.
 
 ## Secrets
 
@@ -73,6 +106,7 @@ container on an API key.
 ## Tests
 
 ```
-python3 kit/tests/test_plugin.py     # plain code, no model call
+python3 kit/tests/test_plugin.py     # notes and secrets, no model call
+python3 kit/tests/test_rules.py      # rules, endings, lessons, a fake model
 python3 kit/gate.py                  # through ./try-plugin, real calls, 3 passes each
 ```

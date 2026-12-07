@@ -15,7 +15,11 @@ def header(project):
         "written down by hand. Secret values are never kept and do not belong in any note or instruction file.\n"
         "A note applies when the work touches its subject: follow it, and when asked why, give who decided it, "
         "when and the reason from the file. When a request goes against a note, the person expects to be asked "
-        "first, with that who, when and why. [[name]] in a note points to "
+        "first, with that who, when and why. Some rules are also checked by the plugin: the first break gets a "
+        "reminder, later ones are stopped until the person says yes. A note marked ended no longer applies. "
+        "When a note says something replaced a CLAUDE.md line, or was said after the line was written, follow the "
+        "note without asking and say the line is out of date. "
+        "[[name]] in a note points to "
         f"{folder}/name.md.")
 
 
@@ -35,7 +39,8 @@ def _block(project, chosen):
         body = note["body"]
         if len(body) > NOTE_CAP:
             body = body[:NOTE_CAP] + " ..."
-        part = f"From {project.show(note['path'])}:\n{body}"
+        ended = " (ended, no longer applies)" if note.get("status") == "ended" else ""
+        part = f"From {project.show(note['path'])}{ended}:\n{body}"
         if size + len(part) > INJECT_CAP:
             break
         parts.append(part)
@@ -45,12 +50,12 @@ def _block(project, chosen):
     return ("Project notes that match this:\n\n" + "\n\n".join(parts)), [n["id"] for n in chosen[:len(parts)]]
 
 
-def for_work(project, session_id, text, paths=()):
+def for_work(project, session_id, text, paths=(), skip=()):
     """The notes this message or tool call touches that this session has not been shown yet."""
     found = notes.load(project)
     if not found:
         return ""
-    shown = set(project.read_session(session_id)["shown"])
+    shown = set(project.read_session(session_id)["shown"]) | set(skip)
     chosen = notes.matching({k: v for k, v in found.items() if k not in shown}, text, paths)
     block, ids = _block(project, chosen)
     if ids:

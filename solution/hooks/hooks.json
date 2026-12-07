@@ -6,7 +6,7 @@
           {
             "type": "command",
             "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" session-start",
-            "timeout": 90,
+            "timeout": 120,
             "statusMessage": "Never Say It Twice: loading project notes"
           }
         ]
@@ -18,7 +18,8 @@
           {
             "type": "command",
             "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" prompt",
-            "timeout": 20
+            "timeout": 75,
+            "statusMessage": "Never Say It Twice: checking project rules"
           }
         ]
       }
@@ -29,6 +30,30 @@
           {
             "type": "command",
             "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" pre-tool",
+            "timeout": 45
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" post-tool",
+            "timeout": 15
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" tool-failed",
             "timeout": 15
           }
         ]

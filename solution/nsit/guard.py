@@ -1,8 +1,9 @@
 """Claude's own writes are scanned too, where they would be kept between sessions."""
+import glob
 import os
 import re
 
-from . import redact
+from . import actions, claudemd, notes, redact
 
 INSTRUCTION_FILES = ("claude.md", "claude.local.md", "agents.md")
 WRITES = re.compile(r">|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|Set-Content|Add-Content|Out-File")
@@ -50,3 +51,59 @@ def check(project, tool, tool_input):
         return None
     return (f"Never Say It Twice stopped this: it would write a secret value into {where}, which is kept between "
             "sessions. Keep the fact and leave out the value.")
+
+
+def _enforced(project, name):
+    return [r for r in claudemd.rules(project) if r["source"] == name
+            and (r.get("keep_out") or r.get("no_commands") or r.get("judge") or notes.until_text(r))]
+
+
+def _after_edit(path, tool, tool_input):
+    """The file's text once the call has run, or None when plain code cannot work it out."""
+    if tool == "Write":
+        return str(tool_input.get("content") or "")
+    if tool not in ("Edit", "MultiEdit"):
+        return None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    for edit in tool_input.get("edits") or [tool_input]:
+        count = -1 if edit.get("replace_all") else 1
+        text = text.replace(str(edit.get("old_string") or ""), str(edit.get("new_string") or ""), count)
+    return text
+
+
+def _is_rule_note(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            note = notes.parse(handle.read(20_000))
+    except OSError:
+        return False
+    return bool(note) and note.get("type") == "rule" and note.get("status") == "noted"
+
+
+def weakens(project, tool, tool_input):
+    """Why the person has to say yes to this call: it would remove or loosen a rule. Or None."""
+    written = []
+    for path in actions.written(tool, tool_input):
+        full = os.path.join(project.root, os.path.expanduser(path))
+        written += (glob.glob(full)[:200] or [full]) if tool in actions.SHELLS and glob.has_magic(full) else [full]
+    for full in written:
+        real = os.path.realpath(full)
+        name = project.show(real)
+        if _under(real, project.state):
+            return "it changes the plugin's own records of its rules"
+        if _under(real, project.knowledge) and _is_rule_note(real):
+            return f"it changes or removes the rule in {name}"
+        if real == project.knowledge and any(_is_rule_note(n["path"]) for n in notes.load(project).values()):
+            return "it removes the folder that holds the project's rules"
+        if name in claudemd.FILES:
+            text = _after_edit(real, tool, tool_input)
+            command = str(tool_input.get("command") or "")
+            if text is None and ">>" in command and "sed" not in command:
+                continue
+            if any(text is None or r["title"] not in text for r in _enforced(project, name)):
+                return f"it removes or rewrites a rule written in {name}"
+    return None

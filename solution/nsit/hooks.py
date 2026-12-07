@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 
-from . import capture, guard, notes, notetaker, recall, store
+from . import actions, capture, claudemd, clash, enforce, ends, guard, lessons, notes, notetaker, recall, rules, store
 
 # Sent through the same hook as a person's words, but not typed by anyone.
 NOT_A_PERSON = ("<task-notification", "<system-reminder", "<command-name", "<local-command")
@@ -51,11 +51,55 @@ def session_start(data):
                     _in_background("catch-up", project.root)
         except Exception as error:  # the map must still be shown
             project.log(f"catch-up failed: {type(error).__name__} {error}")
-    extra = f"{unfiled} turns from earlier chats are not filed into notes yet." if unfiled else ""
-    out = _context("SessionStart", recall.at_start(project, extra))
+    extra = [f"{unfiled} turns from earlier chats are not filed into notes yet."] if unfiled else []
+    try:
+        extra += _rules_at_start(project, session_id, source)
+    except Exception as error:  # the map must still be shown
+        project.log(f"rules at start failed: {type(error).__name__} {error}")
+    out = _context("SessionStart", recall.at_start(project, "\n\n".join(extra)))
     if unfiled:
         out["systemMessage"] = f"Never Say It Twice: {unfiled} turns unfiled."
     return out
+
+
+def _rules_at_start(project, session_id, source):
+    """Reads new CLAUDE.md lines, ends what is proven over, and asks about at most one rule code cannot settle."""
+    if _headless():
+        claudemd.refresh(project)
+    elif claudemd.stale(project):
+        _in_background("rules", project.root)
+    if source == "compact":
+        return []
+    over, unsure = ends.sweep(project)
+    out = [f"No longer in force since today, so do not ask about it: {rules.said(rule)} Ended because {why}."
+           for rule, why in over]
+    if unsure:
+        rule, why = unsure[0]
+        rules.mark(project, rule["id"], asked_end=store.today())
+        with project.lock():
+            session = project.read_session(session_id)
+            session["ending"] = session["ending"] + [rule["id"]]
+            project.write_session(session_id, session)
+        out.append(f"Ask the person once, in your first reply, whether this still holds, because {why}: "
+                   f"{rules.said(rule)} It was meant to last until {notes.until_text(rule)}.")
+    return out
+
+
+def _new_request(session):
+    """What the person allowed, what ran and what was just asked belong to one request."""
+    session["last_asked"] = session["just_asked"]
+    session["passes"], session["hit"], session["ran"], session["just_asked"] = [], [], [], []
+
+
+def _snapshot(project, session_id):
+    try:
+        enforce.snapshot(project, session_id)
+    except Exception as error:  # the turn must still start
+        project.log(f"snapshot failed: {type(error).__name__} {error}")
+
+
+def read_rules_later(root):
+    claudemd.refresh(store.Project(root), timeout=90)
 
 
 def prompt(data):
@@ -70,6 +114,9 @@ def prompt(data):
     project.learn(text)
     clean = project.clean(text)[0]
     today = store.today()
+    # A few new lines are read now; many are left to the next session start, which has the time.
+    if len(claudemd.stale(project)) <= 15:
+        claudemd.refresh(project, timeout=15)
     raw = capture.raw_note(project, text, today, notes.topics(notes.load(project)))
     with project.lock():
         session = project.read_session(session_id)
@@ -84,11 +131,19 @@ def prompt(data):
         session["pending"].append({"id": turn_id, "day": today, "prompt": clean[:6000], "answer": "",
                                    "raw": raw_id, "at": time.time()})
         session["last_raw"] = raw_id
+        _new_request(session)
         if raw_id:
             # This turn's own raw note is not news to Claude.
             session["shown"].append(raw_id)
         project.write_session(session_id, session)
-    return _context("UserPromptSubmit", recall.for_work(project, session_id, clean))
+    told, ids = "", []
+    try:
+        told, ids = clash.check(project, session_id, clean, raw_id)
+    except Exception as error:  # the notes must still be shown
+        project.log(f"clash check failed: {type(error).__name__} {error}")
+    _snapshot(project, session_id)
+    shown = recall.for_work(project, session_id, clean, skip=ids)
+    return _context("UserPromptSubmit", "\n\n".join(part for part in (told, shown) if part))
 
 
 def _add_next_turn(project, session, clean):
@@ -110,8 +165,18 @@ def stop(data):
     project = _project(data)
     session_id = data.get("session_id")
     answer = project.clean(data.get("last_assistant_message") or "")[0]
+    if not data.get("stop_hook_active"):
+        try:
+            broke = enforce.after_turn(project, session_id)
+        except Exception as error:  # filing must still happen
+            broke = ""
+            project.log(f"after-turn check failed: {type(error).__name__} {error}")
+        if broke:
+            return {"decision": "block", "reason": broke}
     with project.lock():
         session = project.read_session(session_id)
+        session["last_answer"] = answer[-600:]
+        project.write_session(session_id, session)
         if not session["pending"]:
             return None
         turn = next((t for t in session["pending"] if t["id"] == data.get("prompt_id")), None)
@@ -143,18 +208,59 @@ def catch_up_later(root):
 def pre_tool(data):
     project = _project(data)
     tool, tool_input = data.get("tool_name") or "", data.get("tool_input")
+    session_id = data.get("session_id")
     try:
         reason = guard.check(project, tool, tool_input)
     except Exception as error:  # a check that cannot run must not let a secret through
         project.log(f"guard failed: {type(error).__name__} {error}")
         reason = "Never Say It Twice could not check this write for secrets, so it did not run."
     if reason:
-        return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                       "permissionDecisionReason": reason}}
+        return _decide("deny", reason)
+    reminder = None
+    try:
+        weak = guard.weakens(project, tool, tool_input)
+        if weak:
+            return _decide("ask", f"Never Say It Twice: only you can loosen a rule, and {weak}. Allow it?")
+        # The lesson first: a call it holds back must not count against a rule.
+        if tool in actions.SHELLS and isinstance(tool_input, dict):
+            reason = lessons.before_run(project, session_id, str(tool_input.get("command") or ""))
+        if not reason:
+            reason, reminder = enforce.before_tool(project, session_id, tool, tool_input)
+        if reason:
+            return _decide("deny", reason)
+    except Exception as error:  # a broken rule check must not stop the person's work
+        project.log(f"rule check failed: {type(error).__name__} {error}")
     command, paths = recall.touched(tool_input)
     # Reading a note must not pull the same note in again.
     paths = [p for p in paths if not os.path.realpath(os.path.join(project.root, p)).startswith(project.knowledge)]
-    if not command and not paths:
-        return None
-    rel = [project.show(os.path.join(project.root, p)) for p in paths]
-    return _context("PreToolUse", recall.for_work(project, data.get("session_id"), command, rel))
+    shown = ""
+    if command or paths:
+        rel = [project.show(os.path.join(project.root, p)) for p in paths]
+        shown = recall.for_work(project, session_id, command, rel)
+    return _context("PreToolUse", "\n\n".join(part for part in (reminder, shown) if part))
+
+
+def _decide(decision, reason):
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": decision,
+                                   "permissionDecisionReason": reason}}
+
+
+def _command(data):
+    tool_input = data.get("tool_input")
+    if data.get("tool_name") not in actions.SHELLS or not isinstance(tool_input, dict):
+        return ""
+    return str(tool_input.get("command") or "")
+
+
+def post_tool(data):
+    command = _command(data)
+    if command:
+        lessons.succeeded(_project(data), data.get("session_id"), command)
+    return None
+
+
+def tool_failed(data):
+    command = _command(data)
+    if command and not data.get("is_interrupt"):
+        lessons.failed(_project(data), data.get("session_id"), command, data.get("error") or "")
+    return None

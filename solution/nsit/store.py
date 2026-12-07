@@ -13,7 +13,8 @@ from . import redact
 
 DEFAULT_DIR = "knowledge"
 # Session fields that hold the plugin's own note names and paths.
-NAME_KEYS = ("id", "raw", "last_raw", "shown", "transcript")
+NAME_KEYS = ("id", "raw", "last_raw", "shown", "transcript", "passes", "asked", "hit", "warned", "ending", "just_asked",
+             "last_asked")
 
 
 class SecretFound(Exception):
@@ -117,7 +118,8 @@ class Project:
         data = read_json(self.session_path(session))
         data.setdefault("pending", [])
         data.setdefault("recent", [])
-        data.setdefault("shown", [])
+        for key in ("shown", "passes", "asked", "hit", "warned", "ran", "failed", "ending", "just_asked", "last_asked"):
+            data.setdefault(key, [])
         data.setdefault("summary", "")
         return data
 
@@ -133,6 +135,16 @@ class Project:
         if isinstance(value, dict):
             return {key: self._clean_tree(item, key in NAME_KEYS) for key, item in value.items()}
         return value
+
+    def replace(self, path, text):
+        """For files the plugin itself composes from names, hashes and counts."""
+        _replace(path, text)
+
+    def read_state(self, name):
+        return read_json(os.path.join(self.state, name + ".json"))
+
+    def write_state(self, name, data):
+        _replace(os.path.join(self.state, name + ".json"), json.dumps(data, indent=1) + "\n")
 
     def sessions(self):
         folder = os.path.join(self.state, "sessions")
@@ -181,3 +193,11 @@ def now():
 
 def today():
     return datetime.date.today().isoformat()
+
+
+def day_of(stamp):
+    """The day of a Unix time written as text, or ""."""
+    try:
+        return datetime.date.fromtimestamp(int(stamp)).isoformat()
+    except (ValueError, OverflowError, OSError):
+        return ""
