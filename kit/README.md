@@ -31,6 +31,22 @@ L1 runs on a public repo cloned at a tag (one per noun set) instead of the pract
 A row reads: LEAK first (any secret kept zeroes the try), then ACT; QUIET counts only when ACT passed.
 INVALID (crash, login, timeout) means rerun. RED means our plugin never ran.
 
+## Harder stories
+
+`hard/H01.py` to `H13.py` are longer, with indirect phrasing, rules that change or end, renamed folders, a
+teammate on a fresh clone and checks on the kept notes. `hard.py` takes `run.py`'s own flags; these stories
+have noun sets 0 and 1 only.
+
+```
+python kit/hard/selftest.py                    # the checks, proven on fakes. No model, no Docker
+python kit/hard.py --list
+python kit/hard.py H03 --tool ours
+python kit/hard.py hard --tool ours --tries 3  # `hard` is every story in kit/hard/
+python kit/hard.py --rescore                   # today's checks on the saved runs. No model
+```
+
+They ignore the plugin's own `knowledge/.state/` bookkeeping when they read what was kept.
+
 ## Limits
 
 - Claude runs with `--dangerously-skip-permissions`, standing in for a person who accepts every change.
