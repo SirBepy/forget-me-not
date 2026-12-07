@@ -19,7 +19,8 @@ EVENTS = {"session-start": hooks.session_start, "prompt": hooks.prompt, "stop": 
           "post-tool": hooks.post_tool, "tool-failed": hooks.tool_failed}
 
 
-BACKGROUND = {"file": hooks.file_later, "catch-up": hooks.catch_up_later, "rules": hooks.read_rules_later}
+BACKGROUND = {"file": hooks.file_later, "catch-up": hooks.catch_up_later, "rules": hooks.read_rules_later,
+              "tidy": hooks.tidy_later}
 
 
 def main(args):

@@ -6,8 +6,8 @@
           {
             "type": "command",
             "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" session-start",
-            "timeout": 120,
-            "statusMessage": "Never Say It Twice: loading project notes"
+            "timeout": 180,
+            "statusMessage": "forget-me-not: loading project notes"
           }
         ]
       }
@@ -19,7 +19,7 @@
             "type": "command",
             "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" prompt",
             "timeout": 75,
-            "statusMessage": "Never Say It Twice: checking project rules"
+            "statusMessage": "forget-me-not: checking project rules"
           }
         ]
       }
@@ -66,7 +66,7 @@
             "type": "command",
             "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" stop",
             "timeout": 90,
-            "statusMessage": "Never Say It Twice: filing notes"
+            "statusMessage": "forget-me-not: filing notes"
           }
         ]
       }

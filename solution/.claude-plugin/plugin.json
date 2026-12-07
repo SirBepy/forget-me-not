@@ -9,6 +9,13 @@
       "description": "A folder for the project notes. A relative path is inside the project; an absolute path outside it gets one subfolder per project.",
       "default": "knowledge",
       "required": false
+    },
+    "commit_notes": {
+      "type": "string",
+      "title": "When the notes are committed",
+      "description": "with-commits (default): just before Claude commits work, in a commit of their own. every-change: after each filing. off: never. Never pushed.",
+      "default": "with-commits",
+      "required": false
     }
   }
 }

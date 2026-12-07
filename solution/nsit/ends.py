@@ -36,6 +36,13 @@ def _ancestor(project, older, newer):
     return _git(project, "merge-base", "--is-ancestor", older, newer)[0]
 
 
+def _newest_mains(project):
+    """Without those another has moved past: an unpushed merge leaves origin/main behind."""
+    mains = _mains(project)
+    return [m for m in mains
+            if not any(o != m and _ancestor(project, m, o) and not _ancestor(project, o, m) for o in mains)]
+
+
 def _tips(project, branch):
     """The newest commits of a branch, local and remote. One that another already contains is left out."""
     ok, out = _git(project, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads", "refs/remotes")
@@ -48,12 +55,19 @@ def _tips(project, branch):
     return [t for t in tips if not any(o != t and _ancestor(project, t, o) for o in tips)]
 
 
+def _work(project, base, tip):
+    """The files changed between two commits, not counting the notes, which the plugin commits itself."""
+    kept = project.show(project.knowledge) + "/"
+    out = _git(project, "diff", "--name-only", "--no-renames", base, tip)[1]
+    return [path for path in out.splitlines() if not path.startswith(kept)]
+
+
 def _content_in(project, main, tip):
     """Are all of the branch's own changes in main, whatever commits brought them?"""
     ok, base = _git(project, "merge-base", main, tip)
     if not ok:
         return False
-    changed = _git(project, "diff", "--name-only", "--no-renames", base, tip)[1].splitlines()
+    changed = _work(project, base, tip)
     if not changed:
         return False
     # Merging the branch now would change nothing: its changes are there already.
@@ -76,7 +90,8 @@ def _branch(project, rule):
     if not mains or not tips:
         return UNSURE, f"the branch {branch} cannot be found"
     seen = rules.record(project, rule["id"]).get("seen", [])
-    ahead = [t for t in tips if not any(_ancestor(project, t, m) for m in mains)]
+    ahead = [t for t in tips if not any(_ancestor(project, t, m) for m in mains)
+             and _work(project, _git(project, "merge-base", mains[0], t)[1], t)]
     if set(ahead) - set(seen):
         rules.mark(project, rule["id"], seen=(seen + [t for t in ahead if t not in seen])[-10:])
 
@@ -115,7 +130,7 @@ def check(project, rule):
         if not rules.record(project, rule["id"]).get("existed"):
             return UNSURE, f"{path} was never seen, so its going away cannot be proven"
         # A checkout of another branch is not a deletion.
-        mains = _mains(project)
+        mains = _newest_mains(project)
         if not mains:
             return UNSURE, f"{path} is not here, and there is no main branch to compare with"
         if any(_git(project, "cat-file", "-e", f"{main}:{path}")[0] for main in mains):

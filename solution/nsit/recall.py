@@ -1,7 +1,7 @@
 """What Claude sees: a short map when a session starts, and a note's text when the work touches it."""
 import re
 
-from . import notes
+from . import notes, store
 
 NOTE_CAP, INJECT_CAP = 900, 3000
 PATH_KEYS = ("file_path", "path", "notebook_path", "pattern", "glob")
@@ -10,7 +10,7 @@ PATH_KEYS = ("file_path", "path", "notebook_path", "pattern", "glob")
 def header(project):
     folder = project.show(project.knowledge)
     return (
-        "Never Say It Twice keeps this project's notes: decisions, rules and facts people stated in earlier chats, "
+        "forget-me-not keeps this project's notes: decisions, rules and facts people stated in earlier chats, "
         f"one Markdown file each in {folder}/. They are saved automatically after each turn, so nothing needs to be "
         "written down by hand. Secret values are never kept and do not belong in any note or instruction file.\n"
         "A note applies when the work touches its subject: follow it, and when asked why, give who decided it, "
@@ -19,8 +19,13 @@ def header(project):
         "reminder, later ones are stopped until the person says yes. A note marked ended no longer applies. "
         "When a note says something replaced a CLAUDE.md line, or was said after the line was written, follow the "
         "note without asking and say the line is out of date. "
+        "Never add a line to CLAUDE.md that contradicts or repeats one there: replace it. "
+        f"{folder}/archive/ holds replaced versions, to search only when the history matters. "
         "[[name]] in a note points to "
-        f"{folder}/name.md.")
+        f"{folder}/name.md."
+        # Claude replies before the filing that corrects the line, so it would ask about it first.
+        + ("\nNobody can answer a question in this run. When the person's message makes a CLAUDE.md line out of date, "
+           "do not ask about changing it: the plugin sees to the line after your reply." if store.headless() else ""))
 
 
 def at_start(project, extra=""):

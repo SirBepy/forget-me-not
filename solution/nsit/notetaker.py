@@ -4,7 +4,7 @@
 import datetime
 import time
 
-from . import claudemd, ends, lessons, model, notes, redact, rules, store
+from . import claudemd, commits, ends, lessons, model, notes, redact, rules, store, tidy, upkeep
 
 CLAIM_SECONDS = 150
 # A turn that keeps failing is let go: its raw note stays, and no later session pays for it again.
@@ -62,7 +62,13 @@ such as a timeout or a busy lock. title: how to run it. why: why the first way f
 would use for this job.
 
 Never write passwords, keys, tokens or other secret values. "[withheld]" marks something removed: do not guess it. \
-A decision that is about a secret says "value withheld".
+A decision that is about a secret says "value withheld". Of a setting read from .env or a config file, keep its name and what it is for, not its value.
+
+outdated: lines under "Already in CLAUDE.md" that the person's own words in these turns make wrong, because they \
+changed the choice the line states or called it off. n: the line's number. new: the line rewritten to say what holds \
+now, in the same style and as short, keeping everything in it that still holds; empty only when nothing in it holds \
+any more. why: a few words, with who said it. Never for a line merely repeated or reworded, never from the \
+assistant's own view, never for a one-time exception.
 
 summary: at most 3 sentences on what this chat is about so far, for your next call.
 
@@ -85,6 +91,8 @@ SCHEMA = {
         "notes": {"type": "array", "maxItems": 8, "items": _NOTE},
         "lessons": {"type": "array", "items": {"type": "object", "required": ["k", "title", "why"], "properties": {
             "k": {"type": "integer"}, "title": model.STRING, "why": model.STRING, "match": model.STRINGS}}},
+        "outdated": {"type": "array", "items": {"type": "object", "required": ["n", "new", "why"], "properties": {
+            "n": {"type": "integer"}, "new": model.STRING, "why": model.STRING}}},
     },
 }
 
@@ -93,15 +101,14 @@ def call_model(project, text, timeout):
     return model.call(project, "note-taker", SYSTEM, SCHEMA, text, model.note_model(), timeout)
 
 
-def build_input(project, session, turns, existing, today):
+def build_input(project, session, turns, existing, today, written=()):
     parts = [f"Today: {today}", f"Speaker (the person typing): {project.speaker()}",
              f"Topic list: {', '.join(notes.topics(existing)) or 'none yet'}", "", "Existing notes:"]
     noted = [n for n in existing.values() if n.get("status") != "raw" and not n["id"].startswith("md-")]
     parts += [f"- id {n['id']}: {n.get('title')} (who {n.get('who')}, when {n.get('when')})"
               + (" (ended)" if n.get("status") == "ended" else "") for n in noted[:60]]
-    written = [line[3] for line in claudemd.lines(project)][:40]
     if written:
-        parts += ["", "Already in CLAUDE.md:"] + [f"- {line[:200]}" for line in written]
+        parts += ["", "Already in CLAUDE.md:"] + [f"{n}. {line[3][:300]}" for n, line in enumerate(written, 1)]
     raw = [n for t in turns for n in [existing.get(t.get("raw", ""))] if n and n.get("status") == "raw"]
     if raw:
         parts += ["", "Raw notes:"] + [f"- id {n['id']}: {n.get('quote') or n.get('title')}" for n in raw]
@@ -260,7 +267,8 @@ def file_turns(project, batch, timeout):
         return True
     today = store.today()
     context = batch[-1][1] if len(batch) == 1 else {}
-    answer = call_model(project, build_input(project, context, turns, notes.load(project), today), timeout)
+    lines = claudemd.lines(project)[:60]
+    answer = call_model(project, build_input(project, context, turns, notes.load(project), today, lines), timeout)
     if answer is not None:
         try:
             with project.lock():
@@ -274,7 +282,23 @@ def file_turns(project, batch, timeout):
             answer = None
     for session_id, _, own in batch:
         settle(project, session_id, own, answer)
+    # After settling: a hook cut off here must not leave the turns to be filed and paid for again.
+    if answer is not None:
+        _after_filing(project, answer, lines, written)
     return answer is not None
+
+
+def _after_filing(project, answer, lines, written):
+    """What follows from the new notes: outdated CLAUDE.md lines, the tidy count, the notes commit."""
+    try:
+        for item in answer.get("outdated") or []:
+            if isinstance(item, dict) and isinstance(item.get("n"), int) and 0 < item["n"] <= len(lines):
+                upkeep.judged(project, lines[item["n"] - 1], item.get("new"), item.get("why"))
+        tidy.count(project, len(written))
+        if commits.mode() == "every-change":
+            commits.commit(project)
+    except Exception as error:  # the turns are filed either way
+        project.log(f"after filing failed: {type(error).__name__} {error}")
 
 
 def file_session(project, session_id, timeout=60):

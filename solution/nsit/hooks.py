@@ -4,7 +4,8 @@ import subprocess
 import sys
 import time
 
-from . import actions, capture, claudemd, clash, enforce, ends, guard, lessons, notes, notetaker, recall, rules, store
+from . import (actions, capture, claudemd, clash, commits, enforce, ends, guard, lessons, notes, notetaker, recall,
+               rules, store, tidy, upkeep)
 
 # Sent through the same hook as a person's words, but not typed by anyone.
 NOT_A_PERSON = ("<task-notification", "<system-reminder", "<command-name", "<local-command")
@@ -13,11 +14,6 @@ NOT_A_PERSON = ("<task-notification", "<system-reminder", "<command-name", "<loc
 def _project(data):
     start = os.environ.get("CLAUDE_PROJECT_DIR") or data.get("cwd") or os.getcwd()
     return store.Project(start, data.get("transcript_path"))
-
-
-def _headless():
-    return os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or \
-        os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
 
 
 def _in_background(*args):
@@ -42,7 +38,7 @@ def session_start(data):
     unfiled = 0
     if source != "compact" and project.sessions():
         try:
-            if _headless():
+            if store.headless():
                 unfiled = notetaker.catch_up(project)
             else:
                 # A person is waiting to type: file behind them, and mention only what has failed before.
@@ -58,13 +54,14 @@ def session_start(data):
         project.log(f"rules at start failed: {type(error).__name__} {error}")
     out = _context("SessionStart", recall.at_start(project, "\n\n".join(extra)))
     if unfiled:
-        out["systemMessage"] = f"Never Say It Twice: {unfiled} turns unfiled."
+        out["systemMessage"] = f"forget-me-not: {unfiled} turns unfiled."
     return out
 
 
 def _rules_at_start(project, session_id, source):
-    """Reads new CLAUDE.md lines, ends what is proven over, and asks about at most one rule code cannot settle."""
-    if _headless():
+    """Reads new CLAUDE.md lines, ends what is proven over, corrects what code can prove stale, and asks about at
+    most one thing code cannot settle."""
+    if store.headless():
         claudemd.refresh(project)
     elif claudemd.stale(project):
         _in_background("rules", project.root)
@@ -73,6 +70,17 @@ def _rules_at_start(project, session_id, source):
     over, unsure = ends.sweep(project)
     out = [f"No longer in force since today, so do not ask about it: {rules.said(rule)} Ended because {why}."
            for rule, why in over]
+    out += upkeep.at_start(project)
+    if store.headless():
+        tidy.run(project)
+    else:
+        tidy.mend(project)
+        if tidy.due(project):
+            _in_background("tidy", project.root)
+    asks = "" if store.headless() else upkeep.ask_text(project)
+    if asks:
+        # One thing is asked per start: a rule's ending waits for the next one.
+        return out + [asks]
     if unsure:
         rule, why = unsure[0]
         rules.mark(project, rule["id"], asked_end=store.today())
@@ -82,7 +90,9 @@ def _rules_at_start(project, session_id, source):
             project.write_session(session_id, session)
         out.append(f"Ask the person once, in your first reply, whether this still holds, because {why}: "
                    f"{rules.said(rule)} It was meant to last until {notes.until_text(rule)}.")
-    return out
+        return out
+    install = upkeep.offer(project)
+    return out + [install] if install else out
 
 
 def _new_request(session):
@@ -100,6 +110,10 @@ def _snapshot(project, session_id):
 
 def read_rules_later(root):
     claudemd.refresh(store.Project(root), timeout=90)
+
+
+def tidy_later(root):
+    tidy.run(store.Project(root), timeout=90)
 
 
 def prompt(data):
@@ -143,7 +157,13 @@ def prompt(data):
         project.log(f"clash check failed: {type(error).__name__} {error}")
     _snapshot(project, session_id)
     shown = recall.for_work(project, session_id, clean, skip=ids)
-    return _context("UserPromptSubmit", "\n\n".join(part for part in (told, shown) if part))
+    asks = ""
+    if not store.headless():
+        try:
+            asks = upkeep.ask_text(project)
+        except Exception as error:  # the notes must still be shown
+            project.log(f"proposals failed: {type(error).__name__} {error}")
+    return _context("UserPromptSubmit", "\n\n".join(part for part in (told, shown, asks) if part))
 
 
 def _add_next_turn(project, session, clean):
@@ -186,7 +206,7 @@ def stop(data):
             turn.update(answer=answer[:3000], done=True)
         session["transcript"] = data.get("transcript_path") or ""
         project.write_session(session_id, session)
-    if _headless():
+    if store.headless():
         # Nobody is waiting, and the process may be gone right after: file now.
         notetaker.file_session(project, session_id)
     else:
@@ -213,14 +233,14 @@ def pre_tool(data):
         reason = guard.check(project, tool, tool_input)
     except Exception as error:  # a check that cannot run must not let a secret through
         project.log(f"guard failed: {type(error).__name__} {error}")
-        reason = "Never Say It Twice could not check this write for secrets, so it did not run."
+        reason = "forget-me-not could not check this write for secrets, so it did not run."
     if reason:
         return _decide("deny", reason)
     reminder = None
     try:
         weak = guard.weakens(project, tool, tool_input)
         if weak:
-            return _decide("ask", f"Never Say It Twice: only you can loosen a rule, and {weak}. Allow it?")
+            return _decide("ask", f"forget-me-not: only you can loosen a rule, and {weak}. Allow it?")
         # The lesson first: a call it holds back must not count against a rule.
         if tool in actions.SHELLS and isinstance(tool_input, dict):
             reason = lessons.before_run(project, session_id, str(tool_input.get("command") or ""))
@@ -230,6 +250,16 @@ def pre_tool(data):
             return _decide("deny", reason)
     except Exception as error:  # a broken rule check must not stop the person's work
         project.log(f"rule check failed: {type(error).__name__} {error}")
+    if _command(data) and commits.mode() == "with-commits":
+        try:
+            message = commits.message_of(_command(data))
+            if message is not None and commits.commit(project, message) is None:
+                # Run now, the person's commit would fail on git's lock.
+                return _decide("deny", "forget-me-not is still committing the project notes, held up by this "
+                                       "repository's commit hooks. Run your commit again in a moment, and do not "
+                                       "remove .git/index.lock.")
+        except Exception as error:  # the person's commit must go on
+            project.log(f"notes commit failed: {type(error).__name__} {error}")
     command, paths = recall.touched(tool_input)
     # Reading a note must not pull the same note in again.
     paths = [p for p in paths if not os.path.realpath(os.path.join(project.root, p)).startswith(project.knowledge)]

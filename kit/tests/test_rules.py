@@ -18,7 +18,7 @@ FAKE = """#!/usr/bin/env python3
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 args, text = " ".join(sys.argv[1:]), sys.stdin.read()
-kind = "judge" if '"breaks"' in args else "clash" if '"clash"' in args else "lines" if '"keep_out"' in args \\
+kind = "judge" if '"breaks"' in args else "clash" if '"clash"' in args else "tidy" if '"swaps"' in args else "lines" if '"keep_out"' in args \\
     and '"lines"' in args else "notes"
 open(os.path.join(here, kind + ".sent"), "a").write(text + "\\n")
 try:

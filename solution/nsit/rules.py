@@ -74,7 +74,8 @@ def history(project, item, entry, status=None):
         project.log(f"a history line was not written: {error}")
 
 
-def end(project, rule, reason):
+def end(project, rule, reason, by="code"):
+    """`by` says what proved it: "code", or the "person" saying so."""
     day = store.today()
-    mark(project, rule["id"], ended=day)
+    mark(project, rule["id"], ended=day, by=by, reason=project.clean(reason)[0][:200])
     history(project, rule, f"Ended on {day}: {reason}.", status="ended")

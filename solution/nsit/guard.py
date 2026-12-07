@@ -49,12 +49,13 @@ def check(project, tool, tool_input):
         return None
     if redact.is_clean(text, project.known, project.root):
         return None
-    return (f"Never Say It Twice stopped this: it would write a secret value into {where}, which is kept between "
+    return (f"forget-me-not stopped this: it would write a secret value into {where}, which is kept between "
             "sessions. Keep the fact and leave out the value.")
 
 
 def _enforced(project, name):
-    return [r for r in claudemd.rules(project) if r["source"] == name
+    ledger = project.read_state("ledger")
+    return [r for r in claudemd.rules(project) if r["source"] == name and not ledger.get(r["id"], {}).get("ended")
             and (r.get("keep_out") or r.get("no_commands") or r.get("judge") or notes.until_text(r))]
 
 

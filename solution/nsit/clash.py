@@ -130,7 +130,7 @@ def check(project, session_id, text, skip=None):
         elif verdict in ("off", "once"):
             asked = [a for a in asked if a != item["id"]]
             if rule:
-                rules.end(project, item, f"{speaker} called it off: \"{quote}\"")
+                rules.end(project, item, f"{speaker} called it off: \"{quote}\"", by="person")
                 passes.append(item["id"])
             else:
                 rules.history(project, item, f"Changed on {today} by {speaker}: \"{quote}\"")
@@ -148,4 +148,4 @@ def check(project, session_id, text, skip=None):
         session["ending"] = []
         session["passes"] = session["passes"] + passes
         project.write_session(session_id, session)
-    return ("Never Say It Twice:\n\n" + "\n\n".join(told)) if told else "", ids
+    return ("forget-me-not:\n\n" + "\n\n".join(told)) if told else "", ids

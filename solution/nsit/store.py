@@ -21,6 +21,12 @@ class SecretFound(Exception):
     pass
 
 
+def headless():
+    """Nobody is at the keyboard: `claude -p` or the SDK."""
+    return os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or \
+        os.environ.get("CLAUDE_CODE_ENTRYPOINT", "").startswith("sdk")
+
+
 def _git(cwd, *args):
     try:
         run = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="replace", timeout=5)

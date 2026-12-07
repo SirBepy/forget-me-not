@@ -1,1 +1,1 @@
-"""Never Say It Twice: project notes for Claude Code."""
+"""forget-me-not: project notes for Claude Code."""

@@ -104,6 +104,16 @@ SKIP_DIRS = {".git", "node_modules", "venv", ".venv", "__pycache__", "dist", "bu
 TRIVIAL = frozenset("true false yes no null none undefined development production staging test testing local "
                     "localhost 127.0.0.1 0.0.0.0 postgres mysql redis admin root user utf-8 debug info".split())
 
+# Settings such as a port or a region are no secrets, and guarding them would drop every sentence naming one.
+SETTING = re.compile(r"(?i)(?:^|_)(?:port|env|host|hostname|server|region|zone|tz|timezone|locale|lang|level|mode|"
+                     r"debug|name|stage|driver|provider|adapter|engine|timeout|limit|size|count|workers|version|"
+                     r"prefix|dir|path|from|service|bucket)$")
+CREDENTIAL_NAME = re.compile(r"(?i)key|token|secret|pass|pwd|pw|cred|auth|salt|dsn|url|uri|conn|hook|cookie|session|"
+                             r"private|sign|cert|pin")
+# Short words and numbers, as host names, regions and zones are written. No "@", and ":" only before a port:
+# "user:password@host" must stay secret.
+SETTING_VALUE = re.compile(r"^[A-Za-z0-9]{1,20}(?:[-_./][A-Za-z0-9]{1,20})*(?::\d{1,5})?$")
+
 # (root, hash) -> is it a commit there. One hook run is one process.
 _commits = {}
 
@@ -306,6 +316,13 @@ def _worth_guarding(value):
     return not (value.startswith(("./", "../", "/", "~/", "${")) or re.match(r"^\$[A-Z_]+$", value))
 
 
+def _plain_setting(key, value):
+    """Both the name and the shape of the value must say it is an ordinary setting."""
+    name = key.split()[-1]
+    return bool(SETTING.search(name) and not CREDENTIAL_NAME.search(name) and SETTING_VALUE.match(value)
+                and not _scrambled(value))
+
+
 def _file_values(path):
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
@@ -326,7 +343,8 @@ def _file_values(path):
                 value = value[1:].split(value[0])[0]
             else:
                 value = value.split(" #")[0].strip()
-            out.append(value)
+            if not _plain_setting(key, value):
+                out.append(value)
             continue
         if data:
             out += re.findall(r"^[\"']?[\w.-]+[\"']?\s*:\s*[\"']?([^\"'\s{}\[\],]+)", line)

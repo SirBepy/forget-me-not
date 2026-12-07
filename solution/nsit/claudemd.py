@@ -1,4 +1,4 @@
-"""Hand-written CLAUDE.md lines are rules too. They are only read here, never changed.
+"""Hand-written CLAUDE.md lines are rules too. They are only read here; `upkeep` is what changes them.
 
 A model call says once, for each new or edited line, whether it is a rule and what code can check about it.
 The answer is cached by the line's hash. When the call fails, plain code still catches "never edit `x/`".
@@ -43,6 +43,15 @@ _LINE = {"type": "object", "required": ["n", "rule"], "properties": {
 SCHEMA = {"type": "object", "required": ["lines"], "properties": {"lines": {"type": "array", "items": _LINE}}}
 
 
+def bare(line):
+    """A line without its indent and bullet: what it says."""
+    return re.sub(r"^(?:[-*+]|\d+\.)\s+", "", line.strip())
+
+
+def line_id(name, text):
+    return "md-" + hashlib.sha1(f"{name}\0{text}".encode("utf-8", "replace")).hexdigest()[:12]
+
+
 def lines(project):
     """[(id, file, line number, text)] of every line that could say something."""
     out = []
@@ -58,12 +67,12 @@ def lines(project):
             if line.startswith("```"):
                 fenced = not fenced
                 continue
-            line = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", line)
+            line = bare(line)
             if fenced or len(line) < 8 or line.startswith(("#", "<!--", "|", "@")) \
                     or not redact.is_clean(line, project.known, project.root):
                 continue
-            digest = hashlib.sha1(f"{name}\0{line}".encode("utf-8", "replace")).hexdigest()[:12]
-            out.append(("md-" + digest, name, number, line[:500]))
+            # A very long line is cut for reading, so `upkeep` never matches and rewrites it.
+            out.append((line_id(name, line), name, number, line[:500]))
     return out[:MAX_LINES]
 
 

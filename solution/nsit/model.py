@@ -44,9 +44,23 @@ def call(project, what, system, schema, text, model, timeout):
             raise ValueError(str(out.get("result")) or run.stderr)
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError, TypeError) as error:
         project.log(f"{what} failed: {type(error).__name__} {error}")
+        _tally(project, what, 0)
         return None
     answer["cost_usd"] = out.get("total_cost_usd") or 0
+    _tally(project, what, answer["cost_usd"])
     return answer
+
+
+def _tally(project, what, cost):
+    """How many calls of each kind were made and what they cost, so the person can check."""
+    try:
+        with project.lock(wait=2):
+            tally = project.read_state("calls")
+            count, total = tally.get(what, (0, 0))
+            tally[what] = [count + 1, round(total + float(cost), 5)]
+            project.write_state("calls", tally)
+    except (OSError, ValueError, TypeError):
+        pass
 
 
 def note_model():

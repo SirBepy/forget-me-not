@@ -80,7 +80,7 @@ def before_tool(project, session_id, tool, tool_input):
             first.append(rule["id"])
             reminders.append(f"{what} goes against a rule. {rules.said(rule)}")
     if stops:
-        return ("Never Say It Twice stopped this. " + " ".join(stops) + " Do not do it another way. Ask the person "
+        return ("forget-me-not stopped this. " + " ".join(stops) + " Do not do it another way. Ask the person "
                 "first, quoting who, when and why, and end with the question \"Still want to?\". If they say yes, try "
                 "again and it goes through once. The rule ends only when they say so."), None
     if reminders:
@@ -89,7 +89,7 @@ def before_tool(project, session_id, tool, tool_input):
             rules.mark(project, rule_id, add=("broken",))
             _add(project, session_id, "hit", rule_id)
             _add(project, session_id, "just_asked", rule_id)
-        return None, ("Never Say It Twice, a reminder: " + " ".join(reminders) + " Unless the person asked you to set "
+        return None, ("forget-me-not, a reminder: " + " ".join(reminders) + " Unless the person asked you to set "
                       "it aside, do not carry on with this: say what happened and ask them. The next such action "
                       "will be stopped.")
     return None, None
@@ -212,6 +212,6 @@ def after_turn(project, session_id):
     if found:
         # Once is enough: the next stop of this turn compares with what is there now.
         snapshot(project, session_id)
-        return ("Never Say It Twice found a rule broken. " + " ".join(found) + " Tell the person plainly that this "
+        return ("forget-me-not found a rule broken. " + " ".join(found) + " Tell the person plainly that this "
                 "changed, and ask whether to undo it.")
     return ""

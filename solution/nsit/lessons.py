@@ -118,6 +118,6 @@ def before_run(project, session_id, command):
             session["warned"] = session["warned"] + [note["id"]]
             project.write_session(session_id, session)
         why = note.get("why") or note.get("title")
-        return (f"Never Say It Twice: `{note['command']}` failed here before ({note.get('when')}). {why} What worked: "
+        return (f"forget-me-not: `{note['command']}` failed here before ({note.get('when')}). {why} What worked: "
                 f"`{note.get('fix')}`. Run that. If you really mean the first form, run it again and it goes through.")
     return ""
