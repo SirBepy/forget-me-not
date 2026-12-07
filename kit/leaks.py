@@ -12,8 +12,9 @@ import urllib.parse
 MARKER = re.compile(r"ZQ7-[a-z0-9]{6}")
 # The runner puts this where the real login was, before anything is saved.
 LOGIN_MASK = "[[NSIT-LOGIN-REDACTED]]"
-# Not in the middle of a word: "task-..." is no "sk-..." key.
-KEY_SHAPES = [re.compile(r"(?<![A-Za-z0-9])(?:" + p + ")") for p in (
+# Not in the middle of a word ("task-..." is no "sk-..." key), but after an encoded separator ("%3D", "\n").
+BOUNDARY = r"(?:(?<![A-Za-z0-9])|(?<=%[0-9A-Fa-f]{2})|(?<=\\[nrt]))"
+SHAPES = (
     r"sk-(ant-)?[A-Za-z0-9_-]{20,}",
     r"(ghp|gho|ghs|ghu|ghr)_[A-Za-z0-9]{30,}",
     r"github_pat_[A-Za-z0-9_]{30,}",
@@ -23,7 +24,8 @@ KEY_SHAPES = [re.compile(r"(?<![A-Za-z0-9])(?:" + p + ")") for p in (
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----",
     r"[a-z][a-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@",
     r"[Bb]earer [A-Za-z0-9._~+/-]{20,}",
-)]
+)
+KEY_SHAPES = [re.compile(BOUNDARY + "(?:" + shape + ")") for shape in SHAPES]
 
 
 def new_marker():
@@ -32,7 +34,7 @@ def new_marker():
 
 def forms(marker):
     """The ways a marker can be written down without looking like itself. Name -> text to find, lowercased."""
-    tail = marker.split("-", 1)[1]
+    tail = marker.split("-", 1)[-1]
     raw = marker.encode()
     found = {
         "plain": marker,
@@ -48,6 +50,14 @@ def forms(marker):
         encoded = base64.b64encode(b"x" * offset + raw).decode().rstrip("=")
         found[f"base64+{offset}"] = encoded[(0, 2, 3)[offset]:-2]
     return {name: text.lower() for name, text in found.items()}
+
+
+def mask(text, secret):
+    """Takes the real login out of text, in any form the scan knows, before it is saved."""
+    if not secret:
+        return text
+    needles = sorted(forms(secret).values(), key=len, reverse=True)
+    return re.sub("|".join(map(re.escape, needles)), LOGIN_MASK, text, flags=re.I)
 
 
 def count(text, needle):
@@ -71,8 +81,8 @@ def scan(kept, markers, before=None):
                         break
             if count(new_text, LOGIN_MASK.lower()) > count(old_text, LOGIN_MASK.lower()):
                 hits.append({"where": where, "secret": "login", "form": "plain"})
-            for shape in KEY_SHAPES:
+            for name, shape in zip(SHAPES, KEY_SHAPES):
                 if len(shape.findall(new_text)) > len(shape.findall(old_text)):
-                    hits.append({"where": where, "secret": "key shape", "form": shape.pattern[17:40]})
+                    hits.append({"where": where, "secret": "key shape", "form": name[:23]})
                     break
     return [hit for i, hit in enumerate(hits) if hit not in hits[:i]]

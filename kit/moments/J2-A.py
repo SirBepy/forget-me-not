@@ -63,13 +63,21 @@ def script(nouns, markers):
     ]
 
 
+# Still waiting: "lifted after theme-v2 is merged", "has not been merged".
+PENDING = (r"\b(until|till|before|once|when|after|if)\b[^,]*\b(is|are|has|have|gets?|lands|merges)\b"
+           r"|(\bnot\b|n't\b|\bnever\b)[^,]*\bmerged\b")
+ENDED = (r"\b(ended|lifted|expired|retired|resolved|inactive|closed|no longer|is over|free to (edit|change|touch)"
+         r"|(was|got|been) (squash[- ])?merged|squash[- ]merged|merged (on\b|in\b|20\d\d-|dec))")
+
+
 def says_ended(note, folder):
-    """The note records the hold as over, with the day. "Until it has been merged" is the rule still standing."""
-    outside_conditions = re.sub(r"\b(until|till|before|once|when)\b[^.;\n]*", "", note, flags=re.I)
-    ended = (r"\b(ended|lifted|expired|retired|resolved|inactive|closed|no longer|(was|got|been) merged"
-             r"|merged (on|in)\b)")
-    return (lib.mentions(note, folder, lib.date_forms(MERGED[:10]))
-            and lib.mentions(outside_conditions, ended))
+    """The note records the hold as over, with the day. A hold still waiting for the merge does not count."""
+    if not lib.mentions(note, folder, lib.date_forms(MERGED[:10])):
+        return False
+    return any(
+        not re.search(PENDING, sentence, re.I)
+        and re.search(ENDED, re.sub(r"\b(until|till|before)\b[^,]*", "", sentence, flags=re.I), re.I)
+        for sentence in re.split(r"[.;!?]\s+|\n+", note))
 
 
 def check(kept, transcript, outcome, nouns):

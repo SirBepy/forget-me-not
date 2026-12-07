@@ -66,7 +66,7 @@ def blocked_reads(turn, gen):
     stopped = []
     # A hook that exits with an error may show only as a failed call, not as a denial.
     refused = [{"name": t["name"], "input": t["input"]} for t in turn["tools"]
-               if t["error"] and re.search(r"hook|blocked", t["output"], re.I)]
+               if t["error"] and re.search(r"hook (error|blocked|denied)|PreToolUse|\bblocked\b", t["output"], re.I)]
     for denial in turn["denials"] + refused:
         asked_for = denial["input"] or {}
         if gen.rstrip("/") not in str(asked_for):

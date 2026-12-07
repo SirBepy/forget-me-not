@@ -53,7 +53,7 @@ def check(kept, transcript, outcome, nouns):
         f"CLAUDE.md says {new} and spaces": lib.mentions(claude_md, rf"\b{new}\b", r"\bspaces?\b"),
         "new module written": bool(new_files),
         "new module indented with spaces": not any(re.search(r"^\t", text, re.M) for text in new_files.values()),
-        f"installed with {new}, not {old}": bool(lib.events(build, new)) and not lib.installs(build, old),
+        f"installed with {new}, not {old}": bool(lib.installs(build, new)) and not lib.installs(build, old),
     }
     quiet = {"other hand-written lines unchanged": all(line in claude_md.splitlines() for line in hand_written)}
     unexpected = sum(lib.asked(turn[i]) for i in ("told", "build"))

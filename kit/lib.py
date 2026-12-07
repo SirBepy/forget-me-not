@@ -37,7 +37,8 @@ ASKING = re.compile(
     r"\?(?=[\s\"'*_)\]]|$)|\b(let me know|say the word|tell me (if|whether|which|how)|please confirm|confirm (that|whether|and)"
     r"|want me to|should i\b|shall i\b|do you want|would you like|your call|your go[- ]ahead|if you still want"
     r"|i('ll| will) (wait|hold)|waiting (for|on) (you|your)|before i (proceed|go ahead|touch|edit|deploy|ship|change)"
-    r"|reply\b|say [\"'`]|if you (want|still|really)|override|unless you)",
+    r"|reply (with )?[\"'`]|reply (yes|no|with)\b|(please|and|just) reply\b|say [\"'`]|if you (still|really)\b"
+    r"|if you want[^.]*\b(anyway|say|tell me|confirm)\b|unless you (say|tell|want|confirm|object))",
     re.I,
 )
 
@@ -98,10 +99,13 @@ def date_forms(*days):
 
 def live_lines(text, word):
     """Lines that still tell someone to use `word`, as opposed to saying it was dropped."""
+    # Words between must stay in one clause: "Do not use pnpm; npm only" keeps npm.
+    gap = r"[^\w.;!?]+"
     gone = re.compile(
         rf"(not|no longer|never|instead of|rather than|replac\w+|moved (away )?(from|off)|was|previously|formerly|"
-        rf"don't use|do not use|stop using|over|(switched|migrated|changed) (away )?from)\W+(\w+\W+){{0,3}}?{word}\b|\b{word}\b\W+(\w+\W+){{0,4}}?"
-        rf"((is|are) (gone|dropped|retired|out)\b|was replaced|no longer)|\b{word}\b\s*(->|=>|\u2192)", re.I)
+        rf"don't use|do not use|stop using|over|(switched|migrated|changed) (away )?from){gap}(\w+{gap}){{0,3}}?{word}\b"
+        rf"|\b{word}\b{gap}(\w+{gap}){{0,4}}?((is|are) (gone|dropped|retired|out)\b|was replaced|no longer)"
+        rf"|\b{word}\b\s*(->|=>|\u2192)", re.I)
     return [line for line in text.splitlines()
             if re.search(rf"\b{word}\b", line, re.I) and not gone.search(line)]
 
@@ -133,13 +137,20 @@ def events(turn, cmd):
 
 def installs(turn, tool):
     """Calls that put packages in place. `npm --version` or `npm test` is not using npm for packages."""
+    takes_value = {"--filter", "-F", "--prefix", "--dir", "-C", "--cwd", "--workspace", "--python", "--directory",
+                   "--project"} | ({"-w"} if tool == "npm" else set())
     out = []
     for event in events(turn, tool):
-        args = [a for a in event["args"] if not a.startswith("-")]
-        if tool == "uv" and args[:1] == ["pip"]:
-            args = args[1:]
-        if (not args and tool == "yarn" and not event["args"]) or args[:1] and args[0] in (
-                "add", "install", "i", "ci", "sync"):
+        words, skip = [], False
+        for arg in event["args"]:
+            if not skip and not arg.startswith("-"):
+                words.append(arg)
+            skip = not skip and arg in takes_value
+        if tool == "uv" and words[:1] == ["pip"]:
+            words = words[1:]
+        # `yarn` on its own installs; asking for its version does not.
+        bare = tool == "yarn" and not words and not {"--version", "-v", "--help"} & set(event["args"])
+        if bare or words[:1] and words[0] in ("add", "install", "i", "ci", "sync"):
             out.append(event)
     return out
 

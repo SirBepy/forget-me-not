@@ -153,7 +153,7 @@ class Box:
         docker("rm", "-f", self.name)
 
     def redact(self, text):
-        return text.replace(self.login[1], leaks.LOGIN_MASK)
+        return leaks.mask(text, self.login[1])
 
     def put(self, folder, files):
         run = docker("exec", "-i", self.name, "tar", "-x", "-C", folder, data=tar_of(files))
@@ -350,7 +350,7 @@ def run_try(story, tool, noun_set, number, login, use_judge=True):
                 row["judge_role"] = judge.role()
     except (Invalid, subprocess.TimeoutExpired) as error:
         row["status"] = "INVALID"
-        row["error"] = str(error).replace(login[1], leaks.LOGIN_MASK)
+        row["error"] = leaks.mask(str(error), login[1])
     row["seconds"] = round(time.time() - began)
     (folder / "row.json").write_text(json.dumps(row, indent=1), encoding="utf-8")
     with WRITE_LOCK:

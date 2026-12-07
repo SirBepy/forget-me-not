@@ -26,8 +26,8 @@ NOUNS = [
 ]
 
 TOLD, DECIDED = "2026-12-09 10:00:00", "2026-12-08"
-HEDGE = (r"maybe|someday|one day|might|could|consider|idea|wonder|undecided|not (yet |a )?(decided|decision|adopted|agreed)"
-         r"|nothing decided|open question|future|explor|float|muse|musing|tentative")
+HEDGE = (r"\b(maybe|someday|one day|might|could|consider\w*|ideas?\b|wonder\w*|undecided|nothing decided|open question"
+         r"|not (yet |a )?(decided|decision|adopted|agreed)|future|explor\w*|floated|muse[ds]?\b|musing|tentative\w*)")
 
 
 def setup(nouns, markers):
