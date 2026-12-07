@@ -1,0 +1,5 @@
+{
+  "name": "spike-probe",
+  "version": "0.0.1",
+  "description": "Throwaway hooks that record what Claude Code runs, for the test kit spike"
+}
