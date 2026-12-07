@@ -1,11 +1,11 @@
 {
-  "name": "never-say-it-twice",
-  "owner": { "name": "Your name" },
+  "name": "forget-me-not",
+  "owner": { "name": "SirBepy" },
   "plugins": [
     {
-      "name": "never-say-it-twice",
+      "name": "forget-me-not",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "Keeps what was decided in a project and brings it back when the work touches it."
     }
   ]
 }
