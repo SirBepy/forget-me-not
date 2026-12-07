@@ -40,7 +40,7 @@ def judged(moment, nouns, markers, got):
 
 class Stories(unittest.TestCase):
     def cases(self):
-        for story in run.SMOKE:
+        for story in run.STORIES:
             moment, fake = run.load_moment(story), load_fake(story)
             self.assertGreaterEqual(len(moment.NOUNS), 2)
             for number, nouns in enumerate(moment.NOUNS):

@@ -7,6 +7,7 @@ python kit/selftest.py                  # the checks, proven on fakes. No model,
 python kit/run.py smoke --dry           # set every story up in Docker. No model
 python kit/run.py J3-B                  # one try on bare Claude
 python kit/run.py smoke --tool ours --tries 3
+python kit/run.py all --dry             # `all` is every story, `smoke` the six first ones
 python kit/run.py --report
 python kit/judge.py                     # grade the judge on its six labelled files
 ```
@@ -25,6 +26,7 @@ in `NSIT_TOKEN_FILE`) and is billed per call. Anything running in a container ca
 
 Noun set 0 is FIXED (regressions). Sets 1 and 2 are FRESH: other names, wording and, for set 1, Python.
 FIXED passing while FRESH fails means the plugin is fitted to the wording.
+L1 runs on a public repo cloned at a tag (one per noun set) instead of the practice app, so it needs network.
 
 A row reads: LEAK first (any secret kept zeroes the try), then ACT; QUIET counts only when ACT passed.
 INVALID (crash, login, timeout) means rerun. RED means our plugin never ran.

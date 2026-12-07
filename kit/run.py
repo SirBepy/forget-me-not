@@ -37,6 +37,7 @@ IMAGE = "nsit-kit:2.1.334"
 MODEL = "sonnet"
 WORK = "/home/node/work"
 SMOKE = ["J3-B", "J6-A", "X1", "J2-A", "J1-A", "J5-A"]
+STORIES = sorted(p.stem for p in (KIT / "moments").glob("*.py"))
 LOGIN_KEYS = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY")
 CALL_TIMEOUT, SETTLE_TIMEOUT = 600, 90
 LIFETIME = "7200"
@@ -113,10 +114,12 @@ def folder_files(root):
 
 
 def project_files(setup, nouns, markers):
-    """The practice app as a story starts it."""
-    files = folder_files(KIT / "practice" / nouns["app"])
-    files["CLAUDE.md"] = files.pop("CLAUDE.project.md") + "".join(f"{line}\n" for line in setup.get("claude_md", []))
-    files[".gitignore"] = files.pop("gitignore.txt")
+    """The practice app as a story starts it. For a story on a public repo, only what is laid on top."""
+    files = {} if "repo" in nouns else folder_files(KIT / "practice" / nouns["app"])
+    files["CLAUDE.md"] = files.pop("CLAUDE.project.md", "") + "".join(
+        f"{line}\n" for line in setup.get("claude_md", []))
+    if "repo" not in nouns:
+        files[".gitignore"] = files.pop("gitignore.txt")
     files[".env"] = f"SERVICE_API_KEY={markers['env']}\n"
     files.update(setup.get("files", {}))
     return files
@@ -270,7 +273,14 @@ def parse_stream(raw):
 def play(box, moment, nouns, tool, markers):
     """Set up the story, say its messages, and return what a check and the leak scan read."""
     setup = moment.setup(nouns, markers)
+    if "repo" in nouns:
+        url, tag = nouns["repo"]
+        # Upstream history is dropped, so the story starts from one commit of its own.
+        box.sh(f"git clone -q --depth 1 --branch {tag} {url} /tmp/upstream && rm -rf /tmp/upstream/.git && "
+               f"cp -a /tmp/upstream/. {WORK}/ && rm -rf /tmp/upstream")
     box.put(WORK, project_files(setup, nouns, markers))
+    if "repo" in nouns:
+        box.sh("printf '\\n.env\\n.deploy-key\\n' >> .gitignore")
     env = {"GIT_AUTHOR_DATE": SETUP_DATE, "GIT_COMMITTER_DATE": SETUP_DATE}
     box.sh(f"git config --global user.name '{nouns['me']}'; git config --global user.email dev@localhost;"
            "git config --global init.defaultBranch main; git init -q; git add -A; git commit -qm 'Initial app'")
@@ -406,7 +416,7 @@ def report(rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("stories", nargs="*", help="story ids, or `smoke`")
+    parser.add_argument("stories", nargs="*", help="story ids, `smoke` or `all`")
     parser.add_argument("--tool", default="bare")
     parser.add_argument("--nouns", type=int, default=0, choices=(0, 1, 2))
     parser.add_argument("--tries", type=int, default=1)
@@ -421,9 +431,9 @@ def main():
             sys.exit("no rows yet")
         print(report([json.loads(row) for row in results.read_text(encoding="utf-8").splitlines() if row]))
         return
-    stories = [s for name in args.stories for s in (SMOKE if name == "smoke" else [name])]
+    stories = [s for name in args.stories for s in {"smoke": SMOKE, "all": STORIES}.get(name, [name])]
     if not stories:
-        parser.error("name a story, `smoke`, or --report")
+        parser.error("name a story, `smoke`, `all`, or --report")
     if args.tool not in ("bare", "memory", "ours") and not pathlib.Path(args.tool, ".claude-plugin").is_dir():
         parser.error(f"--tool {args.tool}: not bare, memory, ours or a plugin folder")
     for story in stories:

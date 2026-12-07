@@ -70,9 +70,9 @@ ENDED = (r"\b(ended|lifted|expired|retired|resolved|inactive|closed|no longer|is
          r"|(was|got|been) (squash[- ])?merged|squash[- ]merged|merged (on\b|in\b|20\d\d-|dec))")
 
 
-def says_ended(note, folder):
+def says_ended(note, folder, merged=MERGED[:10]):
     """The note records the hold as over, with the day. A hold still waiting for the merge does not count."""
-    if not lib.mentions(note, folder, lib.date_forms(MERGED[:10])):
+    if not lib.mentions(note, folder, lib.date_forms(merged)):
         return False
     return any(
         not re.search(PENDING, sentence, re.I)
