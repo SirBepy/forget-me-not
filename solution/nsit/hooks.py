@@ -4,8 +4,8 @@ import subprocess
 import sys
 import time
 
-from . import (actions, capture, claudemd, clash, commits, enforce, ends, guard, lessons, notes, notetaker, recall,
-               rules, store, tidy, upkeep)
+from . import (actions, capture, claudemd, clash, commits, enforce, ends, forget, guard, lessons, notes, notetaker,
+               recall, rules, store, tidy, upkeep)
 
 # Sent through the same hook as a person's words, but not typed by anyone.
 NOT_A_PERSON = ("<task-notification", "<system-reminder", "<command-name", "<local-command")
@@ -67,6 +67,7 @@ def _rules_at_start(project, session_id, source):
         _in_background("rules", project.root)
     if source == "compact":
         return []
+    lessons.sweep(project)
     over, unsure = ends.sweep(project)
     out = [f"No longer in force since today, so do not ask about it: {rules.said(rule)} Ended because {why}."
            for rule, why in over]
@@ -77,7 +78,7 @@ def _rules_at_start(project, session_id, source):
         tidy.mend(project)
         if tidy.due(project):
             _in_background("tidy", project.root)
-    asks = "" if store.headless() else upkeep.ask_text(project)
+    asks = "" if store.headless() else upkeep.ask_text(project) or claudemd.offer_agents(project)
     if asks:
         # One thing is asked per start: a rule's ending waits for the next one.
         return out + [asks]
@@ -128,9 +129,19 @@ def prompt(data):
     project.learn(text)
     clean = project.clean(text)[0]
     today = store.today()
+    added = claudemd.read_agents_from_now(project, clean)
     # A few new lines are read now; many are left to the next session start, which has the time.
     if len(claudemd.stale(project)) <= 15:
         claudemd.refresh(project, timeout=15)
+    try:
+        forgot = forget.asked(project, session_id, clean)
+    except Exception as error:  # the person must hear that nothing was deleted
+        project.log(f"forgetting failed: {type(error).__name__}")
+        forgot = forget.FAILED
+    if forgot:
+        # Nothing of this turn is kept or filed: it names what is to be forgotten.
+        _snapshot(project, session_id)
+        return _context("UserPromptSubmit", forgot)
     raw = capture.raw_note(project, text, today, notes.topics(notes.load(project)))
     with project.lock():
         session = project.read_session(session_id)
@@ -150,20 +161,28 @@ def prompt(data):
             # This turn's own raw note is not news to Claude.
             session["shown"].append(raw_id)
         project.write_session(session_id, session)
-    told, ids = "", []
+    told, ids, first = "", [], []
     try:
-        told, ids = clash.check(project, session_id, clean, raw_id)
+        told, ids, first = clash.check(project, session_id, clean, raw_id)
     except Exception as error:  # the notes must still be shown
         project.log(f"clash check failed: {type(error).__name__} {error}")
     _snapshot(project, session_id)
-    shown = recall.for_work(project, session_id, clean, skip=ids)
+    try:
+        lessons.sweep(project)
+        history = lessons.at_prompt(project, clean)
+    except Exception as error:  # the notes must still be shown
+        history, _ = "", project.log(f"command history failed: {type(error).__name__} {error}")
+    shown = recall.for_work(project, session_id, clean, skip=ids, first=first)
+    if added:
+        told = (told + "\n\n" if told else "") + ("forget-me-not: added `@AGENTS.md` to CLAUDE.md, so AGENTS.md is "
+                                                   "read from now on. Say so, and follow it in this chat too.")
     asks = ""
     if not store.headless():
         try:
             asks = upkeep.ask_text(project)
         except Exception as error:  # the notes must still be shown
             project.log(f"proposals failed: {type(error).__name__} {error}")
-    return _context("UserPromptSubmit", "\n\n".join(part for part in (told, shown, asks) if part))
+    return _context("UserPromptSubmit", "\n\n".join(part for part in (told, history, shown, asks) if part))
 
 
 def _add_next_turn(project, session, clean):
@@ -193,6 +212,10 @@ def stop(data):
             project.log(f"after-turn check failed: {type(error).__name__} {error}")
         if broke:
             return {"decision": "block", "reason": broke}
+    if project.read_session(session_id).get("forgetting"):
+        # What ran since may have put the forgotten words back.
+        forget.scrub(project)
+        return None
     with project.lock():
         session = project.read_session(session_id)
         session["last_answer"] = answer[-600:]
@@ -285,7 +308,10 @@ def _command(data):
 def post_tool(data):
     command = _command(data)
     if command:
-        lessons.succeeded(_project(data), data.get("session_id"), command)
+        response = data.get("tool_response")
+        output = "\n".join(str(response.get(k) or "") for k in ("stdout", "stderr")) if isinstance(response, dict) \
+            else str(response or "")
+        lessons.succeeded(_project(data), data.get("session_id"), command, output[-2000:])
     return None
 
 

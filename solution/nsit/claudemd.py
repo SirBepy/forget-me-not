@@ -11,6 +11,7 @@ import subprocess
 from . import model, notes, redact, store
 
 FILES = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
+AGENTS = "AGENTS.md"
 MAX_LINES = 150
 BATCH = 60
 NEVER = re.compile(r"(?i)\b(?:never|do not|don'?t|must not)\b[^.`]{0,40}?"
@@ -28,6 +29,8 @@ relative to the project, that must not be changed. Otherwise empty
 ("deploy", "git push --force"). A preference such as "use X" is not a ban. Otherwise empty
 - allow_commands: the command the line names as the proper way instead, if any
 - days: weekdays the ban is limited to, otherwise empty
+- only_existing: true when only files already there or committed are frozen and adding new ones is allowed
+- ban_from, ban_until: HH:MM, only when the ban holds for part of the day ("not after 12" is ban_from 12:00)
 - judge: true when the line is about how code under particular folders must be written and no program could check it
 - folders: only when the line is truly bound to folders or files
 - match: 4 to 10 single words a later request is likely to use when this matters (for generated code: generated, \
@@ -39,7 +42,8 @@ _LINE = {"type": "object", "required": ["n", "rule"], "properties": {
     "n": {"type": "integer"}, "rule": model.BOOL, "keep_out": model.STRINGS, "no_commands": model.STRINGS,
     "allow_commands": model.STRINGS, "days": model.STRINGS, "judge": model.BOOL, "folders": model.STRINGS,
     "match": model.STRINGS, "why": model.STRING, "until_date": model.STRING, "until_branch": model.STRING,
-    "until_gone": model.STRING, "until_other": model.STRING}}
+    "until_gone": model.STRING, "until_other": model.STRING, "only_existing": model.BOOL, "ban_from": model.STRING,
+    "ban_until": model.STRING}}
 SCHEMA = {"type": "object", "required": ["lines"], "properties": {"lines": {"type": "array", "items": _LINE}}}
 
 
@@ -52,10 +56,36 @@ def line_id(name, text):
     return "md-" + hashlib.sha1(f"{name}\0{text}".encode("utf-8", "replace")).hexdigest()[:12]
 
 
+def reads_agents(project):
+    """Does Claude read AGENTS.md here: no CLAUDE.md of its own, or one that imports it?"""
+    if not os.path.isfile(os.path.join(project.root, AGENTS)):
+        return False
+    found = False
+    for name in FILES:
+        try:
+            with open(os.path.join(project.root, name), encoding="utf-8", errors="replace") as handle:
+                text = handle.read(100_000)
+        except OSError:
+            continue
+        # A link to AGENTS.md is read under its own name already.
+        if os.path.realpath(os.path.join(project.root, name)) == os.path.join(project.root, AGENTS):
+            return False
+        if re.search(r"(?m)^\s*(?:[-*]\s+)?@(?:\.{1,2}/)?AGENTS\.md\b", text):
+            return True
+        found = True
+    return not found
+
+
 def lines(project):
     """[(id, file, line number, text)] of every line that could say something."""
+    # An imported file first, with its own cap, so a long CLAUDE.md does not push it out.
+    imported = _lines(project, (AGENTS,))[:MAX_LINES] if reads_agents(project) else []
+    return imported + _lines(project, FILES)[:MAX_LINES]
+
+
+def _lines(project, names):
     out = []
-    for name in FILES:
+    for name in names:
         try:
             with open(os.path.join(project.root, name), encoding="utf-8", errors="replace") as handle:
                 text = handle.read(100_000)
@@ -73,7 +103,7 @@ def lines(project):
                 continue
             # A very long line is cut for reading, so `upkeep` never matches and rewrites it.
             out.append((line_id(name, line), name, number, line[:500]))
-    return out[:MAX_LINES]
+    return out
 
 
 def _cache(project):
@@ -104,12 +134,56 @@ def refresh(project, timeout=30):
             entry[key] = [str(v)[:120] for v in item.get(key) or [] if isinstance(v, str)][:10]
         for key in ("why", *notes.UNTIL):
             entry[key] = notes.one_line(item.get(key))[:200]
+        entry["only_existing"] = "yes" if item.get("only_existing") is True else ""
+        for key in notes.HOURS:
+            entry[key] = notes.hour(item.get(key))
         entry["who"], entry["when"] = _written(project, name, number)
         entries[rule_id] = entry
     with project.lock():
         cache = _cache(project)
         cache.update(entries)
         project.write_state("claude-md", cache)
+
+
+# Asked for in so many words, at the start of a sentence: not "never always read ..." and not a question.
+ASKS_AGENTS = re.compile(
+    r"(?im)(?:^|[.!]\s+)\W*(?:(?:yes|ok(?:ay)?|please|and|also|from now on)[,.! ]+)*always\s+read\s+(?:the\s+|my\s+|"
+    r"our\s+)?`?AGENTS\.md`?[^.?!\n]*(?![^.!\n]*\?)")
+
+
+def read_agents_from_now(project, said):
+    """On the person's words, imports AGENTS.md into CLAUDE.md. True when it was just added."""
+    if not ASKS_AGENTS.search(said) or not os.path.isfile(os.path.join(project.root, AGENTS)) or reads_agents(project):
+        return False
+    path = os.path.join(project.root, FILES[0])
+    if os.path.islink(path):
+        return False
+    try:
+        with project.lock():
+            text = ""
+            if os.path.exists(path):
+                with open(path, encoding="utf-8", newline="") as handle:
+                    text = handle.read()
+            gap = "" if not text or text.endswith("\n") else "\n"
+            project.replace(path, f"{text}{gap}@{AGENTS}\n")
+    except (OSError, UnicodeError, store.SecretFound):
+        return False
+    return True
+
+
+def offer_agents(project):
+    """Asked once, with a person there: an AGENTS.md that Claude does not read."""
+    if store.headless() or project.read_state("agents") or reads_agents(project):
+        return ""
+    path = os.path.join(project.root, AGENTS)
+    if not os.path.isfile(path) or os.path.realpath(path) in [os.path.realpath(os.path.join(project.root, n))
+                                                             for n in FILES]:
+        return ""
+    with project.lock():
+        project.write_state("agents", {"asked": store.today()})
+    return ("forget-me-not: ask the person once, in plain words: \"Claude is not reading your AGENTS.md. It may be "
+            "out of date. Always read it?\" If they say yes, add the line `@AGENTS.md` to CLAUDE.md. If not, do "
+            "nothing: it is not asked again.")
 
 
 def _written(project, name, number):
@@ -136,7 +210,9 @@ def _floor(line):
     if not paths:
         return None
     # The first path is what is banned; a later one is usually the proper route.
-    return {"rule": True, "keep_out": paths[:1], "match": sorted(notes.words(line) - notes.GENERIC)[:10]}
+    existing = re.search(r"(?i)\b(?:committed|existing|already)\b", line)
+    return {"rule": True, "keep_out": paths[:1], "only_existing": "yes" if existing else "",
+            "match": sorted(notes.words(line) - notes.GENERIC)[:10]}
 
 
 def rules(project):

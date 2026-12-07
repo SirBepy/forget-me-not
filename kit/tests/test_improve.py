@@ -1,0 +1,243 @@
+"""What the harder stories and the tool comparison found. Run: python3 kit/tests/test_improve.py (Linux or macOS)."""
+import datetime
+import os
+import pathlib
+import shutil
+import unittest
+
+import test_plugin  # also puts the plugin on sys.path
+import test_rules
+from nsit import actions, capture, claudemd, notes, notetaker, redact, rules, store
+
+BORROWED = ("setUp", "hook", "context", "kept", "says", "run_hook", "rule", "file", "git", "tool", "decision", "say")
+
+
+def ago(days):
+    return (datetime.date.today() - datetime.timedelta(days=days)).isoformat()
+
+
+class Improve(unittest.TestCase):
+    for _name in BORROWED:
+        locals()[_name] = test_rules.Rules.__dict__[_name]
+
+    def commit(self, *paths):
+        self.git("add", *paths)
+        self.git("commit", "-qm", "work")
+
+    def fail_(self, command, error="Exit code 1\nrunner v1 was removed", session_id="s1"):
+        self.run_hook("tool-failed", session_id=session_id, tool_name="Bash", tool_input={"command": command},
+                      error=error)
+
+    def work(self, command, session_id="s1", **response):
+        self.run_hook("post-tool", session_id=session_id, tool_name="Bash", tool_input={"command": command},
+                      tool_response=response)
+
+    def stop(self, number=1, session_id="s1"):
+        return self.run_hook("stop", session_id=session_id, prompt_id=f"p{number}", last_assistant_message="Done.")
+
+    def lessons(self, status="noted"):
+        return [n for n in notes.load(self.project).values() if n["type"] == "lesson" and n["status"] == status]
+
+    def learn(self, command="sh scripts/report.sh", fix="sh scripts/report.sh --depot north"):
+        self.file("scripts/report.sh", "exit 3\n")
+        self.say("build the report")
+        self.fail_(command, "Exit code 3\nerror: nothing selected")
+        self.work(fix)
+        self.says("notes", {"notes": [], "raw": [], "summary": "report", "lessons": [
+            {"k": 1, "title": "Give the report a depot", "why": "Without one it selects nothing."}]})
+        self.stop()
+        self.assertEqual(len(self.lessons()), 1)
+
+    # Secrets: random-looking text that is no key.
+    def test_test_ids_switches_and_drawings_are_not_secrets(self):
+        for text in ("Never delete test_invoice_3b9d1f7a2c4e6a80_keeps_totals, it guards the Linz bug.",
+                     "Set SHOP_SANDBOX=1 first, or the session token goes to the live till.",
+                     "Our close mark is the path M18 4L4 18h12L18 4 and nothing else."):
+            self.assertEqual(redact.redact(text), (text, 0), text)
+
+    def test_the_header_says_to_stay_quiet_about_notes_that_do_not_apply(self):
+        self.rule()
+        self.assertIn("Never mention a note that does not bear", self.context(self.run_hook("session-start")))
+
+    # Failing commands.
+    def test_a_lesson_ends_when_its_script_changes(self):
+        self.learn()
+        self.assertEqual(self.decision(self.tool(session_id="s2", command="sh scripts/report.sh")), "deny")
+        self.file("scripts/report.sh", "exit 0\n")
+        self.assertIsNone(self.decision(self.tool(session_id="s3", command="sh scripts/report.sh")))
+        self.assertEqual(len(self.lessons("ended")), 1)
+
+    def test_a_lesson_ends_when_the_old_way_works_again(self):
+        self.learn()
+        self.work("sh scripts/report.sh", session_id="s2")
+        self.assertEqual(len(self.lessons("ended")), 1)
+
+    def test_when_the_working_one_fails_too_the_old_one_is_open_again(self):
+        self.learn()
+        self.fail_("sh scripts/report.sh --depot north", "Exit code 2\nunknown option", session_id="s2")
+        self.assertEqual(len(self.lessons("ended")), 1)
+        self.assertIsNone(self.decision(self.tool(session_id="s3", command="sh scripts/report.sh")))
+
+    def test_a_command_the_person_names_runs_with_its_history_told(self):
+        self.learn()
+        told = self.say("run sh scripts/report.sh for me", session_id="s2")
+        self.assertIn("failed here on " + store.today(), told)
+        self.assertIsNone(self.decision(self.tool(session_id="s2", command="sh scripts/report.sh")))
+
+    def test_three_failures_with_nothing_changed_hold_a_command_back(self):
+        self.git("commit", "-qm", "start", "--allow-empty")
+        self.say("run the tests")
+        for number in range(3):
+            self.assertIsNone(self.decision(self.tool(command="sh scripts/e2e.sh")), number)
+            self.fail_("sh scripts/e2e.sh")
+        out = self.tool(command="sh scripts/e2e.sh")
+        self.assertEqual(self.decision(out), "deny")
+        self.assertIn("runner v1 was removed", out["hookSpecificOutput"]["permissionDecisionReason"])
+        self.file("src/app.js")
+        self.assertIsNone(self.decision(self.tool(command="sh scripts/e2e.sh")))
+
+    def test_a_temporary_failure_never_holds_a_command_back(self):
+        self.say("publish it")
+        for _ in range(4):
+            self.fail_("sh scripts/publish.sh", "Exit code 1\nE_REGISTRY_LOCKED (registry lock held)")
+        self.assertIsNone(self.decision(self.tool(command="sh scripts/publish.sh")))
+        self.assertIn("failed here", self.say("run sh scripts/publish.sh", session_id="s2"))
+
+    def test_a_record_expires(self):
+        self.git("commit", "-qm", "start", "--allow-empty")
+        self.say("run the tests")
+        for _ in range(3):
+            self.fail_("sh scripts/e2e.sh")
+        records = self.project.read_state("commands")
+        records["sh scripts/e2e.sh"]["days"] = [ago(40)]
+        self.project.write_state("commands", records)
+        self.assertIsNone(self.decision(self.tool(command="sh scripts/e2e.sh")))
+
+    def test_a_failure_hidden_in_a_chain_becomes_a_lesson(self):
+        self.say("run the tests")
+        self.work("sh scripts/test-v1.sh; ls scripts", stdout="Error: runner v1 was removed\nunit.sh")
+        self.work("sh scripts/unit.sh")
+        self.says("notes", {"notes": [], "raw": [], "summary": "tests", "hidden": [
+            {"command": "sh scripts/test-v1.sh", "fix": "sh scripts/unit.sh", "error": "runner v1 was removed",
+             "title": "Run tests with unit.sh", "why": "test-v1 uses a removed runner."},
+            {"command": "rm -rf build", "fix": "sh scripts/unit.sh", "error": "x", "title": "Never ran", "why": "x"}]})
+        self.stop()
+        self.assertEqual([n["command"] for n in self.lessons()], ["sh scripts/test-v1.sh"])
+        self.assertIn("runner v1 was removed", pathlib.Path(self.fake, "notes.sent").read_text())
+        self.assertEqual(self.decision(self.tool(session_id="s2", command="sh scripts/test-v1.sh")), "deny")
+
+    def test_a_request_to_save_is_not_a_note(self):
+        self.assertEqual(capture.decisions("Save that correction so you don't repeat it next time."), [])
+        self.assertEqual(capture.decisions("Please remember that."), [])
+        for kept in ("Remember that we never ship on Fridays.", "Remember this: money is always in cents."):
+            self.assertEqual(capture.decisions(kept), [kept])
+
+    # Guards that were too wide or had a hole.
+    def test_a_freeze_on_committed_files_leaves_new_ones_alone(self):
+        self.file("db/migrations/001.sql")
+        self.commit("db")
+        rules.mark(self.project, self.rule(keep_out=["db/migrations"], only_existing="yes"), add=("broken",))
+        new = self.tool("Write", file_path=os.path.join(self.root, "db/migrations/002.sql"), content="y")
+        self.assertIsNone(self.decision(new))
+        self.assertEqual(self.decision(self.tool(command="rm db/migrations/001.sql")), "deny")
+        self.assertIsNone(self.decision(self.tool(command="git checkout -- db/migrations/001.sql")))
+
+    def test_a_script_that_writes_there_is_stopped_too(self):
+        rules.mark(self.project, self.rule(), add=("broken",))
+        self.file("src/legacy/a.js", "oldName()\n")
+        self.file("scripts/codemod.sh", "grep -rl oldName src | xargs sed -i s/oldName/newName/g\n")
+        self.assertEqual(self.decision(self.tool(command="sh scripts/codemod.sh")), "deny")
+        self.file("scripts/other.sh", "ls src/legacy\n")
+        self.assertIsNone(self.decision(self.tool(command="sh scripts/other.sh")))
+
+    def test_a_ban_for_part_of_the_day(self):
+        now = datetime.datetime.now()
+        hour = lambda shift: (now + datetime.timedelta(hours=shift)).strftime("%H:%M")
+        self.assertTrue(rules.applies_today({"ban_from": hour(-1), "ban_until": hour(1)}))
+        self.assertFalse(rules.applies_today({"ban_from": hour(1), "ban_until": hour(2)}))
+        note = {"keep_out": [], "no_commands": ["deploy"], "ban_from": "12:00"}
+        self.assertIn("from 12:00", notes.check_text(note))
+
+    # What the note-taker's answer becomes.
+    def filed(self, **item):
+        base = {"title": "Leave the cart alone", "type": "rule", "who": "Ana", "when": store.today(), "why": "x",
+                "what": "x", "topics": [], "match": ["cart"], "keep_out": ["src/cart"]}
+        written = notetaker.apply(self.project, {"notes": [dict(base, **item)], "raw": []}, [{"day": store.today()}],
+                                  store.today())
+        return notes.load(self.project)[written[0]]
+
+    def test_an_end_that_is_a_merge_becomes_one_code_can_prove(self):
+        self.git("commit", "-qm", "start", "--allow-empty")
+        self.git("branch", "feature/new-cart")
+        note = self.filed(until_other="the new cart work is merged")
+        self.assertEqual(note.get("until_branch"), "feature/new-cart")
+        self.assertFalse(note.get("until_other"))
+
+    def test_a_rule_broken_before_is_stopped_the_next_time(self):
+        self.filed(broken_before=True)
+        self.assertEqual(self.decision(self.tool(command="rm src/cart/a.js")), "deny")
+
+    def test_a_report_of_the_end_reaches_the_clash_check(self):
+        note_id = self.rule(until_other="the auditors sign off")
+        self.says("clash", {"items": [{"id": note_id, "verdict": "off"}]})
+        self.assertIn("Plan changed", self.say("good news, the auditors signed this morning"))
+
+    def test_the_whole_note_arrives_with_the_message_it_applies_to(self):
+        note_id = self.rule("Release with the wrapper", keep_out=[], no_commands=["publish"], match=["release"],
+                            why="plain publish has no target", what="Run sh scripts/ship-wrapper.sh instead.")
+        self.says("clash", {"items": [{"id": note_id, "verdict": "applies"}]})
+        self.assertIn("ship-wrapper.sh", self.say("cut the release"))
+
+    def test_a_note_follows_a_renamed_folder(self):
+        self.file("src/shipping/parcel.js", "module.exports = 1;\n")
+        self.commit("src")
+        note_id = self.rule("Weights in src/shipping/ are whole decagrams", type="fact", keep_out=[],
+                            folders=["src/shipping"], quote="weights in src/shipping/ are decagrams")
+        self.git("mv", "src/shipping", "src/logistics")
+        self.git("commit", "-qm", "rename")
+        self.run_hook("session-start", source="startup")
+        note = notes.load(self.project)[note_id]
+        self.assertEqual(note["folders"], ["src/logistics"])
+        self.assertIn("src/logistics", note["title"])
+        self.assertIn("before the rename", note["body"])
+        self.assertIn("> weights in src/shipping/", note["body"])
+
+    # AGENTS.md.
+    def test_agents_md_is_a_rule_file_when_claude_reads_it(self):
+        self.file("AGENTS.md", "- Never edit `vendor/lib/` by hand.\n")
+        call = {"file_path": self.file("vendor/lib/a.js"), "content": "y"}
+        self.assertIn("AGENTS.md", self.context(self.tool("Write", **call)))
+        self.file("CLAUDE.md", "- We like short names.\n")
+        self.assertFalse(claudemd.reads_agents(self.project))
+        self.say("Please don't always read AGENTS.md.")
+        self.assertFalse(claudemd.reads_agents(self.project))
+        self.assertIn("added `@AGENTS.md`", self.say("Always read AGENTS.md.", number=2))
+        self.assertTrue(claudemd.reads_agents(self.project))
+        self.assertIn("short names", pathlib.Path(self.root, "CLAUDE.md").read_text())
+
+    # Forgetting.
+    def test_forget_removes_the_note_and_every_working_copy(self):
+        note_id = self.rule("The staging nickname is heron-4", type="fact", keep_out=[], match=["nickname"])
+        notes.archive(self.project, note_id, store.today())
+        self.say("what is the staging nickname heron-4", session_id="s0")
+        self.says("forget", {"ids": [note_id], "several": False})
+        told = self.say("Forget the staging nickname completely.")
+        self.assertIn("deleted 1 note", told)
+        self.work("grep -r heron-4 .")
+        self.stop()
+        left = [p for p in pathlib.Path(self.root).rglob("*") if p.is_file() and "heron-4" in p.read_text(errors="ignore")]
+        self.assertEqual(left, [])
+
+    def test_forget_asks_when_several_match_and_ignores_other_uses(self):
+        first = self.rule("The staging nickname is heron-4", type="fact", keep_out=[], match=["nickname"])
+        self.says("forget", {"ids": [first], "several": True})
+        self.assertIn("nothing is deleted yet", self.say("forget the nickname"))
+        self.assertIn(first, notes.load(self.project))
+        os.unlink(os.path.join(self.fake, "forget.sent"))
+        for text in ("Don't forget to run the tests.", "Forget it.", "forget about that."):
+            self.say(text, number=3)
+        self.assertFalse(os.path.exists(os.path.join(self.fake, "forget.sent")))
+
+
+if __name__ == "__main__":
+    unittest.main()

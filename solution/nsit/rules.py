@@ -16,8 +16,16 @@ def weekday():
 
 
 def applies_today(rule):
+    """Does the rule hold now: on this weekday, in this part of the day?"""
     days = [d.lower().rstrip("s") for d in rule.get("days", [])]
-    return not days or weekday() in days
+    if days and weekday() not in days:
+        return False
+    first, last = rule.get("ban_from") or "00:00", rule.get("ban_until") or "24:00"
+    now = datetime.datetime.now().strftime("%H:%M")
+    if first <= last:
+        return first <= now < last
+    # Over midnight.
+    return now >= first or now < last
 
 
 def active(project):

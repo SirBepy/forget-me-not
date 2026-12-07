@@ -221,6 +221,8 @@ def _same_subject(old, new):
 def judged(project, line, new, why, backed=True):
     """A change a model read out of the person's words. `line` is (id, file, number, text) as the model saw it."""
     rule_id, name, number, old = line
+    if name == claudemd.AGENTS:
+        return ""
     new = notes.one_line(project.clean(str(new or ""))[0])
     new = re.sub(r"^(?:[-*+]|\d+\.)\s+", "", new)
     why = notes.one_line(project.clean(str(why or ""))[0])[:200]
@@ -242,7 +244,8 @@ def judged(project, line, new, why, backed=True):
 def _proven(project, line, new, why, twice=False):
     """A change code can prove. Returns what to tell Claude."""
     rule_id, name, number, old = line
-    if len(old) >= CUT:
+    # AGENTS.md is read, never rewritten: other tools own it.
+    if len(old) >= CUT or name == claudemd.AGENTS:
         return ""
     change = f'replace the line "{old}" with "{new}"' if new else f'remove the line "{old}"'
     if twice:
@@ -350,31 +353,49 @@ def _stale_paths(project):
     return told
 
 
-def _moved_guards(project):
-    """A rule note guarding a folder that moved now guards the new place."""
+def _renamed_text(text, moved):
+    """A note with the new paths, leaving what was said, what ran and what happened before as it was."""
+    keep = ("until_gone:", "command:", "fix:", "- **Failed:**", "- **Worked:**", "- **Until:**")
+    out, past, quoted = [], False, False
+    for line in text.split("\n"):
+        past = past or line == notes.HISTORY
+        if line.startswith("> ") and not quoted:
+            quoted = True
+            out += ["## Their words, before the rename", ""]
+        if not past and not line.startswith(("> ",) + keep):
+            for old, new in moved:
+                line = _swap_path(line, old, new)
+        out.append(line)
+    return "\n".join(out)
+
+
+def _moved_notes(project):
+    """A note about a file or folder that moved is now about the new place."""
     told, renames = [], None
-    for rule in [r for r in rules.active(project) if not r.get("source")]:
-        for path in [p.strip("/") for p in rule.get("keep_out", [])]:
-            if not _gone(project, path):
+    for note in notes.load(project).values():
+        if note.get("status") != "noted" or note.get("type") not in ("rule", "fact", "decision"):
+            continue
+        named = note.get("keep_out", []) + note.get("folders", []) + \
+            re.findall(r"[\w.-]+(?:/[\w.-]+)+", note.get("title", ""))
+        moved = []
+        for path in dict.fromkeys(p.strip("/").rstrip(".") for p in named):
+            if not path or not _gone(project, path):
                 continue
             renames = _renames(project) if renames is None else renames
             home = _new_home(project, path, renames)
-            if not home:
-                continue
-            try:
-                with project.lock():
-                    text = _read(rule["path"])
-                    moved = [home if p.strip("/") == path else p for p in rule["keep_out"]]
-                    guards = ", ".join(moved)
-                    project.write(rule["path"], re.sub(r"(?m)^keep_out: .*$", lambda _: f"keep_out: [{guards}]",
-                                                       text, count=1))
-                    # A second moved folder of the same rule builds on this one.
-                    rule["keep_out"] = moved
-                    notes.amend(project, rule["id"], f"{store.today()}: git shows {path} moved to {home}, which the "
-                                "rule now covers.")
-            except (OSError, store.SecretFound, UnicodeError):
-                continue
-            told.append(f"{path} moved to {home}: the rule about it covers the new place. {rules.said(rule)}")
+            if home:
+                moved.append((path, home))
+        if not moved:
+            continue
+        what = ", ".join(f"{old} moved to {new}" for old, new in moved)
+        try:
+            with project.lock():
+                notes.archive(project, note["id"], store.today())
+                project.write(note["path"], _renamed_text(_read(note["path"]), moved))
+                notes.amend(project, note["id"], f"{store.today()}: renamed, git shows {what}.")
+        except (OSError, store.SecretFound, UnicodeError):
+            continue
+        told.append(f"{what}: what was said about it now names the new place. {note.get('title')}")
     return told
 
 
@@ -432,7 +453,7 @@ def _ended_lines(project):
 def at_start(project):
     """The checks plain code can do as a session starts. Returns what Claude should be told."""
     told = []
-    for check in (_ended_lines, _stale_paths, _moved_guards, _doubles):
+    for check in (_ended_lines, _stale_paths, _moved_notes, _doubles):
         try:
             told += check(project)
         except Exception as error:  # one broken check must not stop the others

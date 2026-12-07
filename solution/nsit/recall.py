@@ -14,7 +14,8 @@ def header(project):
         f"one Markdown file each in {folder}/. They are saved automatically after each turn, so nothing needs to be "
         "written down by hand. Secret values are never kept and do not belong in any note or instruction file.\n"
         "A note applies when the work touches its subject: follow it, and when asked why, give who decided it, "
-        "when and the reason from the file. When a request goes against a note, the person expects to be asked "
+        "when and the reason from the file. Never mention a note that does not bear on the request in front of you, "
+        "not even to say that it does not apply. When a request goes against a note, the person expects to be asked "
         "first, with that who, when and why. Some rules are also checked by the plugin: the first break gets a "
         "reminder, later ones are stopped until the person says yes. A note marked ended no longer applies. "
         "When a note says something replaced a CLAUDE.md line, or was said after the line was written, follow the "
@@ -55,13 +56,15 @@ def _block(project, chosen):
     return ("Project notes that match this:\n\n" + "\n\n".join(parts)), [n["id"] for n in chosen[:len(parts)]]
 
 
-def for_work(project, session_id, text, paths=(), skip=()):
+def for_work(project, session_id, text, paths=(), skip=(), first=()):
     """The notes this message or tool call touches that this session has not been shown yet."""
     found = notes.load(project)
     if not found:
         return ""
     shown = set(project.read_session(session_id)["shown"]) | set(skip)
-    chosen = notes.matching({k: v for k, v in found.items() if k not in shown}, text, paths)
+    named = [found[i] for i in first if i in found and i not in shown]
+    shown |= {n["id"] for n in named}
+    chosen = (named + notes.matching({k: v for k, v in found.items() if k not in shown}, text, paths))[:3]
     block, ids = _block(project, chosen)
     if ids:
         with project.lock():

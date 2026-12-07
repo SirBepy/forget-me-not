@@ -42,10 +42,10 @@ def _judged(project, rule, tool, tool_input, seconds):
     return f"changing {inside[0]} ({project.clean(str(answer.get('reason') or ''))[0][:200]})"
 
 
-def _hits(project, tool, tool_input):
+def _hits(project, tool, tool_input, undo=()):
     """(rule, what the call does against it, whether the judge said so). Code first, then the judge in the time left."""
     live = [r for r in rules.active(project) if rules.applies_today(r)]
-    found = [(r, actions.broken(project, r, tool, tool_input), False) for r in live]
+    found = [(r, actions.broken(project, r, tool, tool_input, undo), False) for r in live]
     deadline = time.monotonic() + JUDGE_SECONDS
     for rule, what, _ in found:
         if what:
@@ -61,7 +61,8 @@ def _hits(project, tool, tool_input):
 def before_tool(project, session_id, tool, tool_input):
     """(why this call must not run, what Claude should be told) for the rules it goes against."""
     stops, reminders, first = [], [], []
-    for rule, what, by_judge in list(_hits(project, tool, tool_input)):
+    undo = project.read_session(session_id).get("undo", [])
+    for rule, what, by_judge in list(_hits(project, tool, tool_input, undo)):
         state, why = ends.check(project, rule)
         if state == ends.ENDED:
             rules.end(project, rule, why)
@@ -98,8 +99,8 @@ def before_tool(project, session_id, tool, tool_input):
 def _add(project, session_id, key, rule_id):
     with project.lock():
         session = project.read_session(session_id)
-        if rule_id not in session[key]:
-            session[key] = session[key] + [rule_id]
+        if rule_id not in session.get(key, []):
+            session[key] = session.get(key, []) + [rule_id]
         project.write_session(session_id, session)
 
 
@@ -142,7 +143,14 @@ def _snapshot_path(project, session_id):
 
 def snapshot(project, session_id):
     """What the guarded files hold as a turn starts."""
-    guarded = {r["id"]: _contents(project, r["keep_out"]) for r in rules.active(project) if r.get("keep_out")}
+    guarded = {}
+    for rule in rules.active(project):
+        # The hour a turn starts decides whether a rule held for it.
+        if rule.get("keep_out") and rules.applies_today(rule):
+            held = _contents(project, rule["keep_out"])
+            if rule.get("only_existing"):
+                held = {p: h for p, h in held.items() if actions.committed(project, p)}
+            guarded[rule["id"]] = held
     taken = {"reflog": _moves(project) if guarded else 0, "rules": guarded}
     path = _snapshot_path(project, session_id)
     if taken["rules"] or os.path.exists(path):
@@ -198,20 +206,25 @@ def after_turn(project, session_id):
     found = []
     for rule in rules.active(project):
         before = taken["rules"].get(rule["id"])
-        if before is None or not rules.applies_today(rule) or rule["id"] in session["passes"] + session["hit"]:
+        if before is None or rule["id"] in session["passes"] + session["hit"]:
             continue
         if any(actions.runs("Bash", {"command": ran}, allowed) for ran in session["ran"]
                for allowed in rule.get("allow_commands", [])):
             continue
         after = _contents(project, rule["keep_out"])
-        differ = [p for p in set(before) | set(after) if before.get(p) != after.get(p)]
+        names = set(before) if rule.get("only_existing") else set(before) | set(after)
+        differ = [p for p in names if before.get(p) != after.get(p)]
         changed = sorted(set(differ) - _brought_by_git(project, differ[:200], taken.get("reflog", 0)))
         if changed:
             rules.mark(project, rule["id"], add=("broken",))
+            # Putting these back is allowed, now and when the person answers.
+            for path in changed[:50]:
+                _add(project, session_id, "undo", path)
             found.append(f"{', '.join(changed[:5])} changed in this turn. {rules.said(rule)}")
     if found:
         # Once is enough: the next stop of this turn compares with what is there now.
         snapshot(project, session_id)
         return ("forget-me-not found a rule broken. " + " ".join(found) + " Tell the person plainly that this "
-                "changed, and ask whether to undo it.")
+                "changed, and ask whether to undo it (`git checkout -- <file>` is allowed). When the rule only "
+                "freezes what was committed, put it back now and say so.")
     return ""

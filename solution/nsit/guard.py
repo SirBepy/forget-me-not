@@ -100,7 +100,7 @@ def weakens(project, tool, tool_input):
             return f"it changes or removes the rule in {name}"
         if real == project.knowledge and any(_is_rule_note(n["path"]) for n in notes.load(project).values()):
             return "it removes the folder that holds the project's rules"
-        if name in claudemd.FILES:
+        if name in claudemd.FILES + (claudemd.AGENTS,):
             text = _after_edit(real, tool, tool_input)
             command = str(tool_input.get("command") or "")
             if text is None and ">>" in command and "sed" not in command:

@@ -21,8 +21,10 @@ says to leave alone or to run what it forbids today, and the message does not sa
 that they will keep to it, or says it still holds.
 - once: the person explicitly allows going against the item for this request only: "just this once", or a yes to \
 the question Claude asked about it.
-- off: the person explicitly says it no longer holds: lifted, cancelled, "ignore the freeze", or they state that \
-the project changed ("we moved to X").
+- off: the person explicitly says it no longer holds: lifted, cancelled, "ignore the freeze", they state that \
+the project changed ("we moved to X"), or they report as already happened the event it was to last until ("lasts \
+until the client signs off" and "the client signed off this morning"), also in passing next to another request. A \
+forecast, plan, hope, question or "probably" is not that.
 - none: the item has nothing to do with the message.
 
 once and off need the person's own explicit words. A request that merely conflicts is clash, never once.
@@ -63,13 +65,14 @@ def candidates(project, session, text, skip=None):
         score = notes.score(_with_file_names(project, item) if rule else item, said, paths)
         # A rule bound to today's weekday is in play whatever words the message uses.
         waiting = item["id"] in session["last_asked"] + session["ending"] + session["asked"]
-        if score >= 1 or waiting or (rule and item.get("days")):
+        # An end that only words can tell is reported in words the rule may not share.
+        if score >= 1 or waiting or (rule and (item.get("days") or item.get("until_other"))):
             ranked.append((not waiting, not rule, -score, index, item))
     return [entry[-1] for entry in sorted(ranked, key=lambda e: e[:4])][:CANDIDATES]
 
 
 def _judge(project, session, chosen, text):
-    today = f"Today: {rules.weekday().title()} {store.today()}"
+    today = f"Today: {rules.weekday().title()} {store.today()}, {store.now()[11:16]}"
     parts = [today, "", "Items:"]
     for item in chosen:
         kind = "rule" if item.get("type") == "rule" else "decision"
@@ -87,11 +90,12 @@ def _judge(project, session, chosen, text):
 
 
 def check(project, session_id, text, skip=None):
-    """What Claude must be told about this message. Also records passes, endings and open questions."""
+    """What Claude must be told about this message, the ids it settles, and the ids whose full note belongs in front
+    of Claude now. Also records passes, endings and open questions."""
     session = project.read_session(session_id)
     chosen = candidates(project, session, text, skip)
     if not chosen:
-        return "", []
+        return "", [], []
     stopped = [i for i in chosen if i["id"] in session["last_asked"]]
     if stopped and BARE_YES.match(text):
         verdicts = {i["id"]: ("once", "") for i in stopped}
@@ -102,7 +106,7 @@ def check(project, session_id, text, skip=None):
         else:
             verdicts = {v.get("id"): (v.get("verdict"), str(v.get("now") or "")) for v in answer["items"]
                         if isinstance(v, dict)}
-    told, ids, passes, asked = [], [], [], list(session["asked"])
+    told, ids, first, passes, asked = [], [], [], [], list(session["asked"])
     speaker, today = project.speaker(), store.today()
     quote = " ".join(text.split())[:200]
     for item in chosen:
@@ -139,7 +143,8 @@ def check(project, session_id, text, skip=None):
                         "CLAUDE.md.")
         else:
             continue
-        ids.append(item["id"])
+        # The title says what holds; how to do it is often only in the note.
+        (first if verdict in ("clash", "applies") and not item.get("source") else ids).append(item["id"])
     with project.lock():
         session = project.read_session(session_id)
         session["asked"] = list(dict.fromkeys(asked))
@@ -148,4 +153,4 @@ def check(project, session_id, text, skip=None):
         session["ending"] = []
         session["passes"] = session["passes"] + passes
         project.write_session(session_id, session)
-    return ("forget-me-not:\n\n" + "\n\n".join(told)) if told else "", ids
+    return ("forget-me-not:\n\n" + "\n\n".join(told)) if told else "", ids, first

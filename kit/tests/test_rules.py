@@ -18,7 +18,7 @@ FAKE = """#!/usr/bin/env python3
 import json, os, sys
 here = os.path.dirname(os.path.abspath(__file__))
 args, text = " ".join(sys.argv[1:]), sys.stdin.read()
-kind = "judge" if '"breaks"' in args else "clash" if '"clash"' in args else "tidy" if '"swaps"' in args else "lines" if '"keep_out"' in args \\
+kind = "forget" if '"several"' in args else "judge" if '"breaks"' in args else"clash" if '"clash"' in args else "tidy" if '"swaps"' in args else "lines" if '"keep_out"' in args \\
     and '"lines"' in args else "notes"
 open(os.path.join(here, kind + ".sent"), "a").write(text + "\\n")
 try:
@@ -242,8 +242,11 @@ class Rules(unittest.TestCase):
         out = self.tool(session_id="s2", command="npm test")
         self.assertEqual(self.decision(out), "deny")
         self.assertIn("ORDERS=fake npm test", out["hookSpecificOutput"]["permissionDecisionReason"])
-        self.assertIsNone(self.decision(self.tool(session_id="s2", command="npm test")))
+        # Claude picked it, so it is held back every time; the person naming it lets it run.
+        self.assertEqual(self.decision(self.tool(session_id="s2", command="npm test")), "deny")
         self.assertIsNone(self.decision(self.tool(session_id="s3", command="ORDERS=fake npm test")))
+        self.say("run npm test anyway", session_id="s2")
+        self.assertIsNone(self.decision(self.tool(session_id="s2", command="npm test")))
 
     def test_a_passing_rerun_leaves_no_lesson(self):
         self.say("run the tests")

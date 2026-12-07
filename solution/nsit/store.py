@@ -14,7 +14,7 @@ from . import redact
 DEFAULT_DIR = "knowledge"
 # Session fields that hold the plugin's own note names and paths.
 NAME_KEYS = ("id", "raw", "last_raw", "shown", "transcript", "passes", "asked", "hit", "warned", "ending", "just_asked",
-             "last_asked")
+             "last_asked", "undo")
 
 
 class SecretFound(Exception):
@@ -47,6 +47,7 @@ class Project:
         self.state = os.path.join(self.knowledge, ".state")
         self.transcript = transcript
         self._known = None
+        self._locked = False
 
     def _knowledge_dir(self):
         setting = (os.environ.get("NSIT_KNOWLEDGE_DIR") or os.environ.get("CLAUDE_PLUGIN_OPTION_KNOWLEDGE_DIR")
@@ -103,6 +104,10 @@ class Project:
     @contextlib.contextmanager
     def lock(self, wait=10.0):
         """One writer at a time. The system frees the lock when its holder dies, so none goes stale."""
+        if self._locked:
+            # Held further up in this process: a second flock would wait on the first.
+            yield
+            return
         self.ensure_state()
         with open(os.path.join(self.state, "lock"), "a") as handle:
             deadline = time.time() + wait
@@ -114,7 +119,11 @@ class Project:
                     if time.time() > deadline:
                         raise TimeoutError("the notes folder is locked")
                     time.sleep(0.05)
-            yield
+            self._locked = True
+            try:
+                yield
+            finally:
+                self._locked = False
 
     def session_path(self, session):
         safe = "".join(c for c in str(session) if c.isalnum() or c in "-_") or "unknown"

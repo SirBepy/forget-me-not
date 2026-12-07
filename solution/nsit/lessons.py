@@ -1,16 +1,33 @@
-"""A failed command becomes a lesson only once another command doing the same job is seen to work.
+"""What failed on this machine, and what worked instead.
 
-Code watches the exit codes; the note-taker says whether the two belong together and why. The lesson is shown
-right before the failed command would run again.
+Code watches the exit codes and keeps a dated record; the note-taker says whether a failed and a working command did
+the same job, and why. A command the person names is run, with its history told. One Claude picks itself is held back
+while the record is fresh: until it works, its script changes, the working one fails too, or a month passes. Only a
+failure seen here holds anything back, so a teammate's lesson informs and no more.
 """
+import datetime
+import hashlib
 import os
+import re
 
-from . import actions, notes, redact, store
+from . import actions, ends, notes, redact, store
 
 KEEP = 5
+STEER_DAYS = 30
+TEMPORARY_DAYS = 7
+# Failures of one command, with nothing changed in between, before it is held back without a known fix.
+STRIKES = 3
 # Words that two unrelated commands often share.
 COMMON = frozenset("sh bash zsh python python3 node npm pnpm yarn bun uv pip npx make git sudo env cd run exec "
                    "echo true cat ls".split())
+# Failures that pass by themselves or that only the person can mend: they are told, never used to refuse.
+TEMPORARY = re.compile(
+    r"(?i)could not resolve|connection (?:refused|reset|timed out)|network (?:is )?unreachable|timed? ?out|\btimeout\b|"
+    r"temporar|rate.?limit|too many requests|\b(?:429|502|503|504)\b|lock(?:ed\b| held| is held| file exists)|"
+    r"could not (?:get|acquire )?\s*(?:a |the )?lock|another process|resource busy|no space left|"
+    r"authentication (?:failed|required)|permission denied \(publickey|unauthori[sz]ed|\bforbidden\b|not logged in|"
+    r"(?:please|you must) (?:log|sign) ?in|(?:api[ _-]?key|token|password|credentials?)\b[^\n]{0,30}\b"
+    r"(?:not set|missing|expired|invalid)|(?:missing|no) (?:api[ _-]?key|token|credentials?)\b")
 
 
 def norm(command):
@@ -38,18 +55,147 @@ def _runs_something(command):
     return any(n and n not in actions.NOT_RUNNING and n != "git" for n in names)
 
 
+def _alone(command):
+    """The command when it is one simple one, else "": a chain's exit code says nothing about its parts."""
+    parts = _simple(command)
+    return parts[0] if len(parts) == 1 and "\n" not in str(command).strip() else ""
+
+
 def _pending_turn(session):
     return session["pending"][-1] if session["pending"] else None
+
+
+def _scripts_stamp(project, command):
+    """One hash over the project files a command names, "" when it names none."""
+    found = hashlib.sha1()
+    named = False
+    for words, _ in actions.segments(command):
+        for word in words:
+            path = os.path.realpath(os.path.join(project.root, word))
+            if not path.startswith(project.root + os.sep) or not os.path.isfile(path):
+                continue
+            try:
+                with open(path, "rb") as handle:
+                    found.update(handle.read(200_000).replace(b"\r\n", b"\n"))
+                named = True
+            except OSError:
+                continue
+    return found.hexdigest() if named else ""
+
+
+def _tree_stamp(project):
+    """Changes when the person or Claude changes the project. The plugin's own notes do not count."""
+    folder = project.show(project.knowledge)
+    rest = ["--", "."] + ([] if os.path.isabs(folder) else [f":(exclude){folder}"])
+    seen = [ends._git(project, *args, *rest)[1] for args in
+            (("log", "-1", "--format=%h"), ("diff", "HEAD"), ("status", "--porcelain"))]
+    return hashlib.sha1("\n".join(seen).encode("utf-8", "replace")).hexdigest()
+
+
+def _age(day):
+    try:
+        return (datetime.date.fromisoformat(store.today()) - datetime.date.fromisoformat(day)).days
+    except (TypeError, ValueError):
+        return 10_000
+
+
+def _fresh(record):
+    return _age(record.get("days", [""])[-1]) <= (TEMPORARY_DAYS if record.get("temporary") else STEER_DAYS)
+
+
+def _named(command, said):
+    """Did the person ask for this command, by its text or by the script it runs?"""
+    said = norm(said)
+    if not said:
+        return False
+    if command in said:
+        return True
+    return any(word in said for words, _ in actions.segments(command) for word in words
+               if not word.startswith("-") and re.search(r"[\w-]/[\w-]|\w\.[a-z]{1,4}$", word))
+
+
+def _clean_error(project, error):
+    error = str(error)
+    for value in project.known:
+        error = error.replace(value, redact.WITHHELD)
+    # A bracketed aside is its own piece, so a secret in it does not take the reason with it.
+    return project.clean(error.replace(" (", "\n("))[0][-600:]
+
+
+def _record(project, command, error):
+    """Kept in a file nothing scans, so a command holding anything secret is not kept at all."""
+    if project.clean(command)[0] != command or any(value in command for value in project.known):
+        return
+    lines = [line.strip() for line in error.splitlines() if line.strip() and not line.startswith(("(", "Exit code"))]
+    last = (lines[-1] if lines else "")[:160]
+    with project.lock():
+        records = project.read_state("commands")
+        old = records.get(command, {})
+        tree = _tree_stamp(project)
+        same = old.get("error") == last and old.get("tree") == tree
+        records[command] = {"days": (old.get("days", []) + [store.today()])[-KEEP:], "error": last,
+                            "temporary": bool(TEMPORARY.search(error)), "tree": tree,
+                            "strikes": old.get("strikes", 0) + 1 if same else 1,
+                            "scripts": _scripts_stamp(project, command)}
+        project.write_state("commands", {key: records[key] for key in list(records)[-40:]})
+
+
+def _forget_record(project, command):
+    with project.lock():
+        records = project.read_state("commands")
+        if records.pop(command, None) is not None:
+            project.write_state("commands", records)
+
+
+def _live_lessons(project):
+    return [n for n in notes.load(project).values()
+            if n.get("type") == "lesson" and n.get("status") == "noted" and n.get("command")]
+
+
+def retire(project, note, why):
+    try:
+        with project.lock():
+            notes.amend(project, note["id"], f"Retired on {store.today()}: {why} Do not follow it.", status="ended")
+    except (OSError, store.SecretFound):
+        return
+    _forget_record(project, _alone(note["command"]) or norm(note["command"]))
+
+
+def sweep(project):
+    """A lesson about a script that has changed since is over, before it is shown or refuses anything."""
+    kept = project.read_state("lesson-scripts")
+    for note in _live_lessons(project):
+        stamp = kept.get(note["id"])
+        if stamp and stamp != _scripts_stamp(project, note["command"]):
+            retire(project, note, "the script it was learned on has changed.")
+    records = project.read_state("commands")
+    changed = [c for c, r in records.items() if r.get("scripts") and r["scripts"] != _scripts_stamp(project, c)]
+    for command in changed:
+        _forget_record(project, command)
 
 
 def failed(project, session_id, command, error):
     if "\n" in str(command).strip() or not _runs_something(norm(command)):
         return
-    command, error = norm(command), str(error)
-    for value in project.known:
-        error = error.replace(value, redact.WITHHELD)
-    # A bracketed aside is its own piece, so a secret in it does not take the reason with it.
-    error = project.clean(error.replace(" (", "\n("))[0][-600:]
+    command, error = norm(command), _clean_error(project, error)
+    alone = _alone(command)
+    passing = bool(TEMPORARY.search(error))
+    if alone and not passing:
+        # What was said to work does not either, so the old way is open to be tried again.
+        over = [n for n in _live_lessons(project) if _simple(n.get("fix", "")) == [alone]]
+        for note in over:
+            retire(project, note, f"the command it gave, `{alone}`, failed too.")
+        with project.lock():
+            records = project.read_state("commands")
+            others = [c for c in records if c != alone and _work(c) & _work(alone)]
+            for other in others:
+                records[other]["strikes"] = 0
+            if others:
+                project.write_state("commands", records)
+        if over:
+            _record(project, alone, error)
+            return
+    _record(project, alone or command, error)
     with project.lock():
         session = project.read_session(session_id)
         rest = [f for f in session["failed"] if f["command"] != command]
@@ -57,14 +203,27 @@ def failed(project, session_id, command, error):
         project.write_session(session_id, session)
 
 
-def succeeded(project, session_id, command):
+def succeeded(project, session_id, command, output=""):
     raw, one_line = str(command), "\n" not in str(command).strip()
     command = norm(command)
+    alone = _alone(raw)
+    if alone:
+        _forget_record(project, alone)
+        for note in _live_lessons(project):
+            if _simple(note["command"]) == [alone]:
+                retire(project, note, "the command works as it is again.")
     with project.lock():
         session = project.read_session(session_id)
         # As it ran: with the line breaks, a comment line still ends where it did.
         session["ran"] = (session["ran"] + [raw])[-30:]
         left, turn = [], _pending_turn(session)
+        if turn is not None and _runs_something(command):
+            if alone:
+                turn["worked"] = (turn.get("worked", []) + [alone])[-8:]
+            elif output.strip():
+                # A chain or pipe can exit 0 with a broken part in it; only its words tell.
+                turn["chains"] = (turn.get("chains", []) +
+                                  [{"command": command, "output": _clean_error(project, output)[-400:]}])[-4:]
         for past in session["failed"]:
             if _simple(past["command"]) == _simple(command):
                 continue  # it works as it is: a one-off, not a lesson
@@ -77,47 +236,90 @@ def succeeded(project, session_id, command):
         project.write_session(session_id, session)
 
 
+def _write(project, item, command, fix, speaker, today):
+    title = project.clean(str(item.get("title") or ""))[0].strip()
+    why = project.clean(str(item.get("why") or ""))[0].strip()
+    if not title or "[withheld]" in title:
+        return
+    existing = notes.load(project)
+    old = next((n["id"] for n in existing.values()
+                if n.get("type") == "lesson" and norm(n.get("command", "")) == command), None)
+    match = [str(m) for m in item.get("match") or []] + sorted(_work(command))
+    note = {"type": "lesson", "status": "noted", "title": title, "why": why.replace("[withheld]", ""),
+            "who": speaker, "when": today, "said_by": speaker, "said_on": today, "command": command,
+            "fix": fix, "match": match}
+    try:
+        if old:
+            notes.archive(project, old, today)
+        note_id = notes.save(project, note, old)
+        with project.lock():
+            kept = project.read_state("lesson-scripts")
+            kept[note_id] = _scripts_stamp(project, command)
+            project.write_state("lesson-scripts", kept)
+    except (store.SecretFound, OSError) as error:
+        project.log(f"a lesson was not written: {type(error).__name__}")
+
+
 def save(project, items, fixes, speaker, today):
     """Writes the lessons the note-taker confirmed, one per failed command."""
-    existing = notes.load(project)
+    done = set()
     for item in items:
         if not isinstance(item, dict) or not isinstance(item.get("k"), int) or not 0 < item["k"] <= len(fixes):
             continue
         pair = fixes[item["k"] - 1]
-        title = project.clean(str(item.get("title") or ""))[0].strip()
-        why = project.clean(str(item.get("why") or ""))[0].strip()
-        if not title or "[withheld]" in title:
+        if pair["command"] not in done:
+            done.add(pair["command"])
+            _write(project, item, pair["command"], pair["fix"], speaker, today)
+
+
+def save_hidden(project, items, turns, speaker, today):
+    """Failures the note-taker read in the output of a chain. Both commands must be ones that really ran."""
+    chained = {part for t in turns for c in t.get("chains", []) for part in _simple(c["command"])}
+    ran = chained | {w for t in turns for w in t.get("worked", [])}
+    for item in items:
+        if not isinstance(item, dict):
             continue
-        old = next((n["id"] for n in existing.values()
-                    if n.get("type") == "lesson" and norm(n.get("command", "")) == pair["command"]), None)
-        match = [str(m) for m in item.get("match") or []] + sorted(_work(pair["command"]))
-        note = {"type": "lesson", "status": "noted", "title": title, "why": why.replace("[withheld]", ""),
-                "who": speaker, "when": today, "said_by": speaker, "said_on": today, "command": pair["command"],
-                "fix": pair["fix"], "match": match}
-        try:
-            if old:
-                notes.archive(project, old, today)
-            notes.save(project, note, old)
-        except (store.SecretFound, OSError) as error:
-            project.log(f"a lesson was not written: {type(error).__name__}")
+        command, fix = _alone(norm(item.get("command") or "")), _alone(norm(item.get("fix") or ""))
+        if command in chained and fix in ran and fix != command:
+            error = _clean_error(project, item.get("error") or "")
+            _record(project, command, error)
+            _write(project, item, command, fix, speaker, today)
+
+
+def at_prompt(project, said):
+    """What failed before among the commands this message names."""
+    told = []
+    for command, record in project.read_state("commands").items():
+        if not _fresh(record) or not _named(command, said):
+            continue
+        days = ", ".join(dict.fromkeys(record.get("days", [])))
+        told.append(f"`{command}` failed here on {days}: {record.get('error')}. The person named it, so run it as "
+                    "asked, not another command in its place, and say in your reply that it failed before, even if "
+                    "they asked for a short answer.")
+    return ("forget-me-not:\n\n" + "\n\n".join(told[:3])) if told else ""
 
 
 def before_run(project, session_id, command):
-    """Why a command that failed before should not just run again, said once per session."""
+    """Why a command that failed here should not run again, for one the person did not name."""
+    sweep(project)
+    records = project.read_state("commands")
+    if not records:
+        return ""
     parts = _simple(norm(command))
-    for note in notes.load(project).values():
-        if note.get("type") != "lesson" or note.get("status") != "noted" or not note.get("command"):
+    turn = _pending_turn(project.read_session(session_id))
+    said = turn.get("prompt", "") if turn else ""
+    for failing, record in records.items():
+        old = _simple(failing)
+        if not old or old[-1] not in parts or record.get("temporary") or not _fresh(record) or _named(failing, said):
             continue
-        old = _simple(note["command"])
-        if not old or old[-1] not in parts or all(p in parts for p in _simple(note.get("fix", ""))):
-            continue
-        with project.lock():
-            session = project.read_session(session_id)
-            if note["id"] in session["warned"]:
-                return ""
-            session["warned"] = session["warned"] + [note["id"]]
-            project.write_session(session_id, session)
-        why = note.get("why") or note.get("title")
-        return (f"forget-me-not: `{note['command']}` failed here before ({note.get('when')}). {why} What worked: "
-                f"`{note.get('fix')}`. Run that. If you really mean the first form, run it again and it goes through.")
+        days = ", ".join(dict.fromkeys(record.get("days", [])))
+        note = next((n for n in _live_lessons(project) if _simple(n["command"])[-1:] == old[-1:]), None)
+        if note and not all(p in parts for p in _simple(note.get("fix", ""))):
+            why = note.get("why") or note.get("title")
+            return (f"forget-me-not: `{failing}` failed here on {days}. {why} What worked: `{note.get('fix')}`. Run "
+                    "that and say so. The first form runs again if the person asks for it by name.")
+        if not note and record.get("strikes", 0) >= STRIKES and record.get("tree") == _tree_stamp(project):
+            return (f"forget-me-not: `{failing}` has failed {record['strikes']} times on {days} with nothing changed "
+                    f"in between: {record.get('error')}. Do not run it again as it is: find the cause or another way, "
+                    "or tell the person. It runs if the person asks for it by name.")
     return ""

@@ -21,6 +21,13 @@ NAMED = re.compile(
 NOT_NAMES = frozenset("I We You They He She It The This That Someone Everyone Nobody Team Claude Also And But So".split())
 
 
+# "Save that so you don't repeat it" points at something else and states nothing itself.
+POINTER = re.compile(
+    r"(?i)^\W*(?:(?:please|ok(?:ay)?|also|and|so|can you|could you)[, ]+)*(?:save|remember|note)\s+(?:that|this|it)"
+    r"(?:\s+(?:down|correction|rule|preference))?(?:,?\s+(?:for (?:later|next time)|too|please))*"
+    r"(?:,?\s+so\b[^:]*)?[.!]*$")
+
+
 def split(text):
     return [text[a:b].strip() for a, b in redact.sentences(text) if text[a:b].strip()]
 
@@ -28,7 +35,7 @@ def split(text):
 def decisions(clean_text):
     """The sentences that sound like something was decided. Questions and musings are not."""
     return [s for s in split(clean_text)
-            if CUE.search(s) and not HEDGE.search(s) and not s.endswith("?")
+            if CUE.search(s) and not HEDGE.search(s) and not s.endswith("?") and not POINTER.match(s)
             and redact.WITHHELD not in s and not s.startswith(("```", "<", "/", "$", "|"))]
 
 

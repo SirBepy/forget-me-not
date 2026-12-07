@@ -7,8 +7,10 @@ MARK = "nsit: 1"
 CHECK_LISTS = ("keep_out", "no_commands", "allow_commands", "days")
 LISTS = ("topics", "folders", "match", "links") + CHECK_LISTS
 UNTIL = ("until_date", "until_branch", "until_gone", "until_other")
+# The part of the day a ban holds, as HH:MM.
+HOURS = ("ban_from", "ban_until")
 FIELDS = ("type", "status", "title", "who", "when", "said_by", "said_on", "why", "topics", "folders", "match", "links",
-          *CHECK_LISTS, "judge", *UNTIL, "command", "fix")
+          *CHECK_LISTS, "only_existing", *HOURS, "judge", *UNTIL, "command", "fix")
 HISTORY = "## History"
 GENERIC = frozenset(
     "the a an and or of to in on at for with by we is are be use used using add not no our this that it as from do don "
@@ -39,6 +41,14 @@ def _list(values):
     return out[:10]
 
 
+def hour(value):
+    """A time of day as HH:MM, or "" for anything else."""
+    found = re.match(r"^(\d{1,2}):(\d{2})$", str(value or "").strip())
+    if not found or int(found.group(1)) > 24 or int(found.group(2)) > 59:
+        return ""
+    return f"{int(found.group(1)):02d}:{found.group(2)}"
+
+
 def until_text(note):
     if note.get("until_date"):
         return f"the end of {note['until_date']}"
@@ -56,8 +66,12 @@ def check_text(note):
         out.append("no changes to " + ", ".join(note["keep_out"]))
     if note.get("no_commands"):
         out.append("do not run: " + ", ".join(note["no_commands"]))
+    if note.get("keep_out") and note.get("only_existing"):
+        out[0] += " (committed files only, new ones are fine)"
     if out and note.get("days"):
         out.append("only on " + ", ".join(note["days"]))
+    if out and (note.get("ban_from") or note.get("ban_until")):
+        out.append(f"only from {note.get('ban_from') or '00:00'} to {note.get('ban_until') or '24:00'}")
     return "; ".join(out)
 
 

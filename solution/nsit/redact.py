@@ -94,6 +94,9 @@ TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+=!@#$%^&-]{4,}[A-Za-z0-9=!@#$%^&]")
 LONG = re.compile(r"[A-Za-z0-9+/=_-]{24,}")
 UUID = re.compile(r"^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$")
 HASH = re.compile(r"(?<![0-9A-Za-z])[0-9a-f]{7,40}(?![0-9A-Za-z])")
+# SVG path data: a move to two coordinates, then only path letters and numbers.
+SVG_PATH = re.compile(r"(?<![A-Za-z0-9])[Mm] ?-?\d{1,5}(?:\.\d+)?[ ,]-?\d{1,5}(?:\.\d+)?"
+                      r"(?:[ ,]?[MmLlHhVvCcSsQqTtAaZz]?[ ,]?-?(?:\d{1,5}(?:\.\d+)?|\.\d+)|[ ]?[Zz])*")
 SENTENCE = re.compile(r"[^\n]*?(?:[.!?;](?=\s)|\n|$)")
 
 SECRET_FILES = re.compile(
@@ -156,6 +159,21 @@ def _is_commit(value, root):
     return _commits.get((root, value), False)
 
 
+def _test_id(value):
+    """test_refund_<hex>_rounds_down: words, one number in the middle, words. A key has no words after it."""
+    parts = re.split(r"[_-]", value)
+    odd = [i for i, part in enumerate(parts) if not re.match(r"^[a-z]{4,}$", part)]
+    return len(parts) >= 4 and len(odd) == 1 and 0 < odd[0] < len(parts) - 1 \
+        and bool(re.match(r"^[0-9a-f]{1,16}$", parts[odd[0]]))
+
+
+def _plain_assignment(value):
+    """SHOP_SANDBOX=1 in a sentence about a token: a switch being named, not a value to guard."""
+    name, eq, setting = value.partition("=")
+    return bool(eq and re.match(r"^[A-Z][A-Z0-9_]*$", name) and not CREDENTIAL_NAME.search(name)
+                and (setting in ("0", "1") or setting.lower() in TRIVIAL))
+
+
 def _long_random(text, match, root):
     value = match.group()
     if not (any(c.isdigit() for c in value) and any(c.isalpha() for c in value)):
@@ -165,6 +183,8 @@ def _long_random(text, match, root):
         return False
     if re.match(r"^[0-9a-fA-F]+$", value):
         return len(value) >= 32
+    if _test_id(value):
+        return False
     # Paths and long identifiers are words joined by separators; a key has a long unbroken run.
     if max(len(part) for part in re.split(r"[/_=+-]", value)) < 16:
         return False
@@ -249,10 +269,12 @@ def find_spans(text, known=(), root=None):
             value = m.group()
             mixed = any(c.isdigit() for c in value) and any(c.isalpha() for c in value)
             if len(value) >= 6 and mixed and not NAMES.match(value) and not _note_name(text, m) \
-                    and not _is_commit(value, root):
+                    and not _is_commit(value, root) and not _plain_assignment(value):
                 spans.append(m.span())
+    drawings = [m.span() for m in SVG_PATH.finditer(text)]
     for m in TOKEN.finditer(text):
-        if _scrambled(m.group()):
+        # "22h20L12" inside a drawing's path is coordinates.
+        if _scrambled(m.group()) and not any(a <= m.start() and m.end() <= b for a, b in drawings):
             spans.append(m.span())
     spans += [m.span() for m in LONG.finditer(text) if _long_random(text, m, root)]
     return spans

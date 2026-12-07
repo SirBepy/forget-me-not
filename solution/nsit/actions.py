@@ -6,6 +6,7 @@ import fnmatch
 import os
 import re
 import shlex
+import subprocess
 
 WRITE_TOOLS = ("Write", "Edit", "MultiEdit", "NotebookEdit")
 SHELLS = ("Bash", "PowerShell")
@@ -228,17 +229,146 @@ def removed(tool, tool_input):
     return out
 
 
-def broken(project, rule, tool, tool_input):
-    """What in this call goes against what code can check of a rule, or ""."""
+def committed(project, rel):
+    """Is this file already part of the project's history? Without git, whatever is there counts."""
+    try:
+        run = subprocess.run(["git", "-C", project.root, "rev-parse", "--verify", "-q", "HEAD"], capture_output=True,
+                             timeout=5)
+        if run.returncode == 0:
+            return subprocess.run(["git", "-C", project.root, "cat-file", "-e", f"HEAD:{rel}"], capture_output=True,
+                                  timeout=5).returncode == 0
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return os.path.exists(os.path.join(project.root, rel))
+
+
+def _guarded(project, rule, rel):
+    if not any(covers(project, spec, rel) for spec in rule.get("keep_out", [])):
+        return False
+    return not rule.get("only_existing") or committed(project, rel)
+
+
+def _restores(words):
+    """The paths a `git checkout -- x` or `git restore x` puts back to what is committed."""
+    name, args = _program(words)
+    if name != "git" or not args:
+        return []
+    verb, rest = args[0], args[1:]
+    if verb == "checkout" and "--" in rest:
+        at = rest.index("--")
+        return rest[at + 1:] if rest[:at] in ([], ["HEAD"]) else []
+    if verb == "restore" and not any(a.startswith(("--source", "-s")) and a not in ("--source=HEAD", "--staged", "-S")
+                                     for a in rest):
+        return [a for a in _plain(rest) if a != "HEAD"]
+    return []
+
+
+def _scripts(project, command):
+    """The text of every project script a command runs."""
+    out = []
+    for words, _ in segments(command):
+        name, args = _program(words)
+        if not name:
+            continue
+        if name in SHELL_PROGRAMS:
+            named = _plain(args)[:1] if not any(re.fullmatch(r"-[a-z]*c", a) for a in args) else []
+        else:
+            named = [w for w in words if w.endswith(".sh") and "/" in w][:1]
+        for path in named:
+            full = os.path.join(project.root, path)
+            if os.path.isfile(full) and project.show(os.path.realpath(full)) != os.path.realpath(full) \
+                    and os.path.getsize(full) <= 20_000:
+                with open(full, encoding="utf-8", errors="replace") as handle:
+                    out.append(handle.read())
+    return out
+
+
+SWEEPS = re.compile(r"(?:\bxargs\b[^\n|;]*?|-exec\s+)(?:sed\s+(?:-\S+\s+)*-i|perl\s+-\S*i|rm\b)")
+
+
+def _swept(command):
+    """(folders, literal text or "") of a find-and-replace that picks its files as it runs."""
+    out = []
+    for line in command.replace("\\\n", " ").split("\n"):
+        if not SWEEPS.search(line) or re.search(r"--exclude|\bgrep\s+(?:-\S+\s+)*-\S*v|-prune|-not\b| ! ", line):
+            continue
+        for words, _ in segments(line):
+            name, args = _program(words)
+            if name in ("grep", "rg"):
+                plain = _plain(args)
+                text = plain[0] if plain else ""
+                out.append((plain[1:] or ["."], "" if re.search(r"[][\\^$.*+?(){}|]", text) else text))
+            elif name == "find":
+                roots = []
+                for arg in args:
+                    if arg.startswith("-"):
+                        break
+                    roots.append(arg)
+                out.append((roots or ["."], ""))
+    return out
+
+
+def _holds(project, rule, folder, text):
+    """Does a folder about to be swept hold a guarded file the sweep would change?"""
+    top = os.path.join(project.root, relative(project, folder))
+    for index, (here, dirs, names) in enumerate(os.walk(top)):
+        dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
+        for name in names:
+            rel = project.show(os.path.join(here, name))
+            if not _guarded(project, rule, rel):
+                continue
+            if not text:
+                return rel
+            try:
+                with open(os.path.join(here, name), encoding="utf-8", errors="replace") as handle:
+                    if text in handle.read(500_000):
+                        return rel
+            except OSError:
+                continue
+        if index > 500:
+            break
+    return ""
+
+
+def _changes(project, rule, tool, tool_input, undo):
+    restored = set()
+    if tool in SHELLS and isinstance(tool_input, dict):
+        for words, _ in segments(str(tool_input.get("command") or "")):
+            restored |= {p for p in _restores(words) if rule.get("only_existing") or relative(project, p) in undo}
     for path in written(tool, tool_input):
         rel = relative(project, path)
-        if any(covers(project, spec, rel) for spec in rule.get("keep_out", [])):
+        if path not in restored and _guarded(project, rule, rel):
             return f"changing {rel}"
     for path in removed(tool, tool_input):
         rel = relative(project, path)
         inside = "" if rel == "." else rel + "/"
-        if any(spec.strip().strip("`").startswith(inside) for spec in rule.get("keep_out", [])):
-            return f"removing {rel}, which holds guarded files"
+        for spec in rule.get("keep_out", []):
+            spec = spec.strip().strip("`")
+            if spec.startswith(inside) and (not rule.get("only_existing") or committed(project, spec.rstrip("/"))):
+                return f"removing {rel}, which holds guarded files"
+    return ""
+
+
+def broken(project, rule, tool, tool_input, undo=()):
+    """What in this call goes against what code can check of a rule, or ""."""
+    found = _changes(project, rule, tool, tool_input, undo)
+    if found:
+        return found
+    if tool in SHELLS and isinstance(tool_input, dict) and rule.get("keep_out"):
+        command = str(tool_input.get("command") or "")
+        # The proper way the rule names may write there.
+        if not any(runs(tool, tool_input, allowed) for allowed in rule.get("allow_commands", [])):
+            scripts = _scripts(project, command)
+            for text in scripts:
+                found = _changes(project, rule, tool, {"command": text}, undo)
+                if found:
+                    return f"running a script that is {found}"
+            for text in [command] + scripts:
+                for folders, literal in _swept(text):
+                    for folder in folders:
+                        hit = _holds(project, rule, folder, literal)
+                        if hit:
+                            return f"a find-and-replace that is changing {hit}"
     for pattern in rule.get("no_commands", []):
         found = runs(tool, tool_input, pattern)
         if found:
