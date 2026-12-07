@@ -31,6 +31,11 @@ TEMPORARY = re.compile(
     r"(?:not set|missing|expired|invalid)|(?:missing|no) (?:api[ _-]?key|token|credentials?)\b")
 
 
+# A line a program prints when it breaks. Only a hint: the note-taker says whether the command really failed.
+BROKE = re.compile(r"(?im)^(?:[\w./-]+: )?(?:error|fatal)\b|command not found|: not found$|no such file or directory|"
+                   r"^traceback \(most recent")
+
+
 def norm(command):
     return " ".join(str(command).split())
 
@@ -71,6 +76,16 @@ def _statuses(command, output):
             found.append((shlex.join(ran), int(hit.group(1)), output[at:hit.start()].strip()))
             at = hit.end()
     return found
+
+
+def _suspect(command, output):
+    """The one command of a chain that may have failed unseen: the chain exited 0 on what came after it."""
+    parts = actions.chain(command)
+    running = [i for i, part in enumerate(parts) if part[0] and _runs_something(shlex.join(part[0]))]
+    if len(running) != 1 or parts[running[0]][3] not in (";", "|") or running[0] == len(parts) - 1 \
+            or not BROKE.search(output):
+        return ""
+    return shlex.join(parts[running[0]][0])
 
 
 def _runs_something(command):
@@ -271,7 +286,10 @@ def succeeded(project, session_id, command, output="", part=False):
             else:
                 left.append(past)
         if not statuses:
-            session["failed"] = left
+            hidden = "" if alone else _suspect(raw, output)
+            if hidden:
+                left.append({"command": hidden, "error": _clean_error(project, output), "suspect": True})
+            session["failed"] = left[-KEEP:]
         project.write_session(session_id, session)
     for one, code, text in statuses:
         if code:
@@ -313,6 +331,9 @@ def save(project, items, fixes, speaker, today):
         pair = fixes[item["k"] - 1]
         if pair["command"] not in done:
             done.add(pair["command"])
+            if pair.get("suspect"):
+                # No exit code was ever seen for it, so the record starts with the note-taker's yes.
+                _record(project, pair["command"], pair["error"])
             _write(project, item, pair["command"], pair["fix"], speaker, today)
 
 

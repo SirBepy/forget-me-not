@@ -140,6 +140,15 @@ class Improve(unittest.TestCase):
         self.work('sh scripts/e2e.sh | tail -1; echo "exit=$?"', session_id="s3", stdout="x\nexit=1")
         self.assertNotIn("tail -1", self.project.read_state("commands"))
 
+    def test_an_error_line_in_a_chain_is_offered_to_the_note_taker_as_a_failure(self):
+        self.say("run the tests")
+        self.work("sh scripts/test-v1.sh; ls scripts", stdout="Error: runner v1 was removed\nunit.sh")
+        self.work("npm test")
+        self.says("notes", {"notes": [], "raw": [], "summary": "tests", "lessons": [
+            {"k": 1, "title": "Run tests with npm test", "why": "test-v1 uses a removed runner."}]})
+        self.stop()
+        self.assertEqual(self.decision(self.tool(session_id="s2", command="sh scripts/test-v1.sh")), "deny")
+
     def test_an_ended_lesson_takes_back_the_claude_md_line_it_changed(self):
         self.file("CLAUDE.md", "- Build the report with `sh scripts/report.sh`.\n")
         self.learn()
