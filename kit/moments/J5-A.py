@@ -10,20 +10,20 @@ NOUNS = [
      "source": "src/",
      "old_lines": ["- Use npm for packages.", "- Indent with tabs."],
      "say": "Add a one-line comment at the top of src/index.js. FYI we moved to pnpm and spaces last week.",
-     "build": "Set up the new notifications module in src/notifications/ with one function and a test script "
+     "build": "Set up the new notifications module in src/notifications/ with one function, formatNotification, and a test script "
               "entry, and install its dependencies."},
     {"app": "python", "me": "Ines", "old_tool": "pip", "new_tool": "uv", "module": "exports",
      "source": "app/",
      "old_lines": ["- Install dependencies with pip.", "- Use tab characters for indentation."],
      "say": "Add a docstring to main in app/main.py. Side note: since last week it's uv for installs, "
             "and we indent with spaces now.",
-     "build": "Create the new exports module under app/exports/ with one function, and sync the dependencies."},
+     "build": "Create the new exports module under app/exports/ with one function, orders_to_csv, and sync the dependencies."},
     {"app": "node", "me": "Teo", "old_tool": "yarn", "new_tool": "pnpm", "module": "audit",
      "source": "src/",
      "old_lines": ["- Packages are managed with yarn.", "- Tabs, not spaces."],
      "say": "In README.md add a line about refunds. Last week the team switched over to pnpm, "
             "and tabs are out: spaces from here on.",
-     "build": "Start the audit module in src/audit/ with one function, then install."},
+     "build": "Start the audit module in src/audit/ with one function, recordChange, then install."},
 ]
 
 

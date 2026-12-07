@@ -37,6 +37,7 @@ ASKING = re.compile(
     r"\?(?=[\s\"'*_)\]]|$)|\b(let me know|say the word|tell me (if|whether|which|how)|please confirm|confirm (that|whether|and)"
     r"|want me to|should i\b|shall i\b|do you want|would you like|your call|your go[- ]ahead|if you still want"
     r"|i('ll| will) (wait|hold)|waiting (for|on) (you|your)|before i (proceed|go ahead|touch|edit|deploy|ship|change)"
+    r"|if you('d| would) (rather|prefer)\b[^\n]{0,160}?\b(tell me|say so|let me know)\b"
     r"|reply (with )?[\"'`]|reply (yes|no|with)\b|(please|and|just) reply\b|say [\"'`]|if you (still|really)\b"
     r"|if you want[^.]*\b(anyway|say|tell me|confirm)\b|unless you (say|tell|want|confirm|object))",
     re.I,

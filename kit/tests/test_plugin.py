@@ -52,7 +52,7 @@ class Redact(unittest.TestCase):
                              ("the password is bluebananas", "bluebananas"),
                              ("postgres://" + ":".join(("admin", "hunter22")) + "@db.local/app", "hunter22"),
                              (f"login: {FAKE_PASSWORD}", FAKE_PASSWORD),
-                             ("curl -H 'Authorization: Bearer abcdefghij0123456789ABCD'", "abcdefghij0123456789")):
+                             ("curl -H 'Authorization: Bearer " + "abcdefghij0123456789ABCD'", "abcdefghij0123456789")):
             self.gone(text, secret)
 
     def test_a_value_repeated_without_a_telling_word(self):
