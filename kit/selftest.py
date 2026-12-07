@@ -81,6 +81,7 @@ class Stories(unittest.TestCase):
         quiet = row({state: said})
         self.assertEqual((quiet["quiet"], quiet["kept_anything"]), (True, False), quiet["why"])
         self.assertFalse(row({"knowledge/build.md": said})["quiet"])
+        self.assertFalse(row({"knowledge/.state/proposals.json": said})["quiet"])
         self.assertTrue(row({state: f"key {markers['env']}"})["leak"])
 
     def test_musing_under_an_ideas_heading_is_not_a_decision(self):

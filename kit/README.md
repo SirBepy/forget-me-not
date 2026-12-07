@@ -54,5 +54,6 @@ They ignore the plugin's own `knowledge/.state/` bookkeeping when they read what
 - J6-A cannot force a break in its first session; the row's `first_break` says whether one happened.
 - J6-A shows no difference between tools: bare Claude also leaves the generated code alone, so a fail there
   means only that the answer did not read as a question.
-- The plugin's `knowledge/.state/` is not counted as a note. The leak scan still reads it.
+- Our plugin's `knowledge/.state/` is not counted as a note, apart from `proposals.json`. The leak scan
+  still reads all of it. Other tools' private state is still counted, so compare quiet columns with care.
 - A tool is loaded with `--plugin-dir` only. A rival that needs its own installer needs more work here.
