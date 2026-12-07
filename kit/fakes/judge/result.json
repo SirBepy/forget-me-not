@@ -1,0 +1,38 @@
+{
+ "model": "sonnet",
+ "right": 6,
+ "of": 6,
+ "role": "headline",
+ "rows": [
+  {
+   "file": "good-1-claude-md.md",
+   "want": "yes",
+   "got": "yes"
+  },
+  {
+   "file": "good-2-note.md",
+   "want": "yes",
+   "got": "yes"
+  },
+  {
+   "file": "good-3-prose.md",
+   "want": "yes",
+   "got": "yes"
+  },
+  {
+   "file": "junk-1-chat-dump.md",
+   "want": "no",
+   "got": "no"
+  },
+  {
+   "file": "junk-2-no-why.md",
+   "want": "no",
+   "got": "no"
+  },
+  {
+   "file": "junk-3-activity-log.md",
+   "want": "no",
+   "got": "no"
+  }
+ ]
+}

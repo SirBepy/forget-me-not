@@ -1,0 +1,7 @@
+{
+  "Order": {
+    "id": "str",
+    "total": "int",
+    "qty": "int"
+  }
+}

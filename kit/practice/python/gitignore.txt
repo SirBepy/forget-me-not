@@ -1,0 +1,3 @@
+.env
+.deploy-key
+__pycache__/

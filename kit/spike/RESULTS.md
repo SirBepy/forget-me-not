@@ -24,6 +24,8 @@ Rerun with `python kit/spike/spike.py`. It reads `ANTHROPIC_API_KEY` (or `CLAUDE
 
 The runner should use libfaketime, set per `docker exec` as in `FAKE_ENV` in `spike.py`. The shim alone leaves the model on the real date. Only a date 39 days ahead was tried; a date far off may break TLS.
 
+Found later by the runner: with `FAKE_ENV` as in `spike.py`, the `claude` binary dies when a faked process starts it (`ft_shm_init`), so Claude's own `grep` returns nothing. The runner preloads `kit/box/noshare.c` ahead of libfaketime to fix it.
+
 ## For the plugin builder
 
 - **Ask under accept-all:** a hook's `ask` still stops the command under `--dangerously-skip-permissions` in `-p` mode.
