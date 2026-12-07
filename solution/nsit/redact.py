@@ -252,10 +252,10 @@ def carried(text, spans):
     """Which flagged values stay secret wherever else they turn up.
 
     A plain word flagged by a loose rule drops its own sentence only, or "disabled" would vanish everywhere. A
-    plain word does carry when it was plainly given: "password is X", "DB_PASSWORD=X".
+    plain word does carry when it was plainly given: "password is X", "DB_PASSWORD=X", "sshpass -p X".
     """
     given = [m.group(3) for m in PASSWORD_SAID.finditer(text) if not text[m.end(1):m.start(2)].strip("s \t\"'`*")]
-    given += [m.group(1) for m in PASSWORD_ASSIGNED.finditer(text)]
+    given += [m.group(1) for p in [PASSWORD_ASSIGNED] + COMMANDS for m in p.finditer(text)]
     flagged = {text[a:b].rstrip(".!?:)") for a, b in spans}
     plain = {value.rstrip(".!?:)") for value in given}
     return {v for v in flagged if len(v) >= 4 and (v in plain or _looks_made(v) or len(v) >= 12)}

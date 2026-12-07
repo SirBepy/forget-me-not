@@ -85,6 +85,11 @@ class Redact(unittest.TestCase):
                      "const password = req.body.password;", "password: string", "Tokens are read from:\nsrc/auth/readIt.js"):
             self.assertEqual(redact.redact(text), (text, 0), text)
 
+    def test_a_plain_password_on_a_command_line_is_gone_everywhere(self):
+        for command in ("sshpass -p bluebananas ssh host", "mysql -pbluebananas",
+                        "curl -u admin:bluebananas https://x.local", "deploy --password bluebananas"):
+            self.gone(command + "\nThen type bluebananas again.", "bluebananas")
+
     def test_a_loosely_flagged_word_does_not_vanish_everywhere(self):
         for first, later in (("Use the --token flag on deploys.", "The flag is documented."),
                              ("The password field on the login form is sticky.", "Keep the header sticky."),
