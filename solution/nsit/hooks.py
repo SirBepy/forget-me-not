@@ -100,6 +100,9 @@ def _new_request(session):
     """What the person allowed, what ran and what was just asked belong to one request."""
     session["last_asked"] = session["just_asked"]
     session["passes"], session["hit"], session["ran"], session["just_asked"] = [], [], [], []
+    session.pop("forgetting", None)
+    # Putting a file back stays allowed for the person's answer, not for the rest of the chat.
+    session["undo"], session["undo_next"] = session.get("undo_next", []), []
 
 
 def _snapshot(project, session_id):
@@ -215,6 +218,7 @@ def stop(data):
     if project.read_session(session_id).get("forgetting"):
         # What ran since may have put the forgotten words back.
         forget.scrub(project)
+        forget.done(project, session_id)
         return None
     with project.lock():
         session = project.read_session(session_id)

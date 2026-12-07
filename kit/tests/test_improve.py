@@ -239,5 +239,60 @@ class Improve(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.fake, "forget.sent")))
 
 
+    def test_filing_goes_on_after_a_forget(self):
+        note_id = self.rule("The staging nickname is heron-4", type="fact", keep_out=[], match=["nickname"])
+        self.says("forget", {"ids": [note_id], "several": False})
+        self.say("Forget the staging nickname.")
+        self.stop()
+        self.say("we use pnpm from now on", number=2)
+        self.stop(2)
+        self.assertFalse(self.project.read_session("s1").get("forgetting"))
+        self.assertTrue(os.path.exists(os.path.join(self.fake, "notes.sent")))
+
+    def test_forget_reaches_the_old_copy_of_a_merged_note(self):
+        gone = self.rule("The staging nickname is heron-4", type="fact", keep_out=[], match=["nickname"])
+        notes.archive(self.project, gone, store.today())
+        notes.remove(self.project, gone)
+        self.says("forget", {"ids": [f"archive/{gone}-{store.today()}"], "several": False})
+        self.say("Forget the staging nickname.")
+        self.assertEqual(list(pathlib.Path(self.root, "knowledge", "archive").glob("*.md")), [])
+
+    def test_a_freeze_is_not_slipped_by_a_glob_or_a_restore_first(self):
+        self.file("db/001.sql")
+        self.commit("db")
+        rules.mark(self.project, self.rule(keep_out=["db"], only_existing="yes"), add=("broken",))
+        for command in ("rm db/*.sql", "git checkout -- db/001.sql && rm db/001.sql"):
+            self.assertEqual(self.decision(self.tool(command=command)), "deny", command)
+
+    def test_reading_a_script_or_cleaning_other_files_is_not_blocked(self):
+        rules.mark(self.project, self.rule(), add=("broken",))
+        self.file("src/legacy/a.js")
+        self.file("scripts/gen.sh", "echo x > src/legacy/a.js\n")
+        for command in ("cat scripts/gen.sh", "git add scripts/gen.sh", "bash -n scripts/gen.sh",
+                        "find . -name '*.pyc' -exec rm {} +"):
+            self.assertIsNone(self.decision(self.tool(command=command)), command)
+        self.assertEqual(self.decision(self.tool(command="./scripts/gen.sh")), "deny")
+
+    def test_a_chain_that_proves_itself_clears_its_record_and_quotes_do_not_hide_a_name(self):
+        self.git("commit", "-qm", "start", "--allow-empty")
+        self.say("run the tests")
+        for command in ("cd web && npm test", 'pytest -k "refund and not slow"'):
+            for _ in range(3):
+                self.fail_(command)
+        self.work("cd web && npm test")
+        self.assertNotIn("cd web && npm test", self.project.read_state("commands"))
+        self.assertIn("failed here", self.say('run `pytest -k "refund and not slow"`', number=2))
+
+    def test_editing_a_new_file_lifts_the_three_strikes(self):
+        self.git("commit", "-qm", "start", "--allow-empty")
+        self.file("new_module.py", "a\n")
+        self.say("run the tests")
+        for _ in range(3):
+            self.fail_("pytest")
+        self.assertEqual(self.decision(self.tool(command="pytest")), "deny")
+        self.file("new_module.py", "ab\n")
+        self.assertIsNone(self.decision(self.tool(command="pytest")))
+
+
 if __name__ == "__main__":
     unittest.main()

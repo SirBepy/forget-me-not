@@ -3,6 +3,7 @@
 It cannot see inside a script. The check of changed files after a turn covers that.
 """
 import fnmatch
+import glob
 import os
 import re
 import shlex
@@ -231,6 +232,10 @@ def removed(tool, tool_input):
 
 def committed(project, rel):
     """Is this file already part of the project's history? Without git, whatever is there counts."""
+    if glob.has_magic(rel):
+        # `rm db/*.sql` reaches whatever the pattern matches.
+        return any(committed(project, project.show(found))
+                   for found in glob.glob(os.path.join(glob.escape(project.root), rel))[:200])
     try:
         run = subprocess.run(["git", "-C", project.root, "rev-parse", "--verify", "-q", "HEAD"], capture_output=True,
                              timeout=5)
@@ -271,9 +276,13 @@ def _scripts(project, command):
         if not name:
             continue
         if name in SHELL_PROGRAMS:
-            named = _plain(args)[:1] if not any(re.fullmatch(r"-[a-z]*c", a) for a in args) else []
+            named = _plain(args)[:1] if not any(re.fullmatch(r"-[a-z]*[cn]", a) for a in args) else []
         else:
-            named = [w for w in words if w.endswith(".sh") and "/" in w][:1]
+            # The script is run when it is the program itself or sourced, not when it is read or staged.
+            program = words[len(words) - len(args) - 1]
+            if name in ("source", "."):
+                program = args[0] if args else ""
+            named = [program] if program.endswith(".sh") and "/" in program else []
         for path in named:
             full = os.path.join(project.root, path)
             if os.path.isfile(full) and project.show(os.path.realpath(full)) != os.path.realpath(full) \
@@ -297,24 +306,27 @@ def _swept(command):
             if name in ("grep", "rg"):
                 plain = _plain(args)
                 text = plain[0] if plain else ""
-                out.append((plain[1:] or ["."], "" if re.search(r"[][\\^$.*+?(){}|]", text) else text))
+                out.append((plain[1:] or ["."], "" if re.search(r"[][\\^$.*+?(){}|]", text) else text, []))
             elif name == "find":
                 roots = []
                 for arg in args:
                     if arg.startswith("-"):
                         break
                     roots.append(arg)
-                out.append((roots or ["."], ""))
+                only = [args[i + 1] for i, a in enumerate(args[:-1]) if a in ("-name", "-iname")]
+                out.append((roots or ["."], "", only))
     return out
 
 
-def _holds(project, rule, folder, text):
+def _holds(project, rule, folder, text, only=()):
     """Does a folder about to be swept hold a guarded file the sweep would change?"""
     top = os.path.join(project.root, relative(project, folder))
     for index, (here, dirs, names) in enumerate(os.walk(top)):
         dirs[:] = [d for d in dirs if d not in (".git", "node_modules")]
         for name in names:
             rel = project.show(os.path.join(here, name))
+            if only and not any(fnmatch.fnmatch(name.lower(), p.lower()) for p in only):
+                continue
             if not _guarded(project, rule, rel):
                 continue
             if not text:
@@ -332,7 +344,8 @@ def _holds(project, rule, folder, text):
 
 def _changes(project, rule, tool, tool_input, undo):
     restored = set()
-    if tool in SHELLS and isinstance(tool_input, dict):
+    # Only a command that does nothing but restore: a later part may change the same file again.
+    if tool in SHELLS and isinstance(tool_input, dict) and len(segments(str(tool_input.get("command") or ""))) == 1:
         for words, _ in segments(str(tool_input.get("command") or "")):
             restored |= {p for p in _restores(words) if rule.get("only_existing") or relative(project, p) in undo}
     for path in written(tool, tool_input):
@@ -364,9 +377,9 @@ def broken(project, rule, tool, tool_input, undo=()):
                 if found:
                     return f"running a script that is {found}"
             for text in [command] + scripts:
-                for folders, literal in _swept(text):
+                for folders, literal, only in _swept(text):
                     for folder in folders:
-                        hit = _holds(project, rule, folder, literal)
+                        hit = _holds(project, rule, folder, literal, only)
                         if hit:
                             return f"a find-and-replace that is changing {hit}"
     for pattern in rule.get("no_commands", []):

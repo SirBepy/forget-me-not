@@ -87,8 +87,16 @@ def _tree_stamp(project):
     """Changes when the person or Claude changes the project. The plugin's own notes do not count."""
     folder = project.show(project.knowledge)
     rest = ["--", "."] + ([] if os.path.isabs(folder) else [f":(exclude){folder}"])
+    if not ends._git(project, "rev-parse", "--git-dir")[0]:
+        return ""  # without git nothing tells that nothing changed
     seen = [ends._git(project, *args, *rest)[1] for args in
             (("log", "-1", "--format=%h"), ("diff", "HEAD"), ("status", "--porcelain"))]
+    for name in ends._git(project, "ls-files", "--others", "--exclude-standard", *rest)[1].splitlines()[:300]:
+        try:
+            found = os.stat(os.path.join(project.root, name))
+            seen.append(f"{name} {found.st_size} {found.st_mtime_ns}")
+        except OSError:
+            continue
     return hashlib.sha1("\n".join(seen).encode("utf-8", "replace")).hexdigest()
 
 
@@ -105,7 +113,8 @@ def _fresh(record):
 
 def _named(command, said):
     """Did the person ask for this command, by its text or by the script it runs?"""
-    said = norm(said)
+    plain = lambda text: norm(re.sub(r"[\"'`]", "", text))
+    said, command = plain(said), plain(command)
     if not said:
         return False
     if command in said:
@@ -207,10 +216,11 @@ def succeeded(project, session_id, command, output=""):
     raw, one_line = str(command), "\n" not in str(command).strip()
     command = norm(command)
     alone = _alone(raw)
-    if alone:
-        _forget_record(project, alone)
+    # Alone or joined by && alone, exit 0 proves every part of it.
+    if not re.search(r"[;|\n]", raw.strip()):
+        _forget_record(project, alone or command)
         for note in _live_lessons(project):
-            if _simple(note["command"]) == [alone]:
+            if _simple(note["command"]) == _simple(command):
                 retire(project, note, "the command works as it is again.")
     with project.lock():
         session = project.read_session(session_id)
@@ -318,7 +328,8 @@ def before_run(project, session_id, command):
             why = note.get("why") or note.get("title")
             return (f"forget-me-not: `{failing}` failed here on {days}. {why} What worked: `{note.get('fix')}`. Run "
                     "that and say so. The first form runs again if the person asks for it by name.")
-        if not note and record.get("strikes", 0) >= STRIKES and record.get("tree") == _tree_stamp(project):
+        if not note and record.get("strikes", 0) >= STRIKES and record.get("tree") \
+                and record["tree"] == _tree_stamp(project):
             return (f"forget-me-not: `{failing}` has failed {record['strikes']} times on {days} with nothing changed "
                     f"in between: {record.get('error')}. Do not run it again as it is: find the cause or another way, "
                     "or tell the person. It runs if the person asks for it by name.")

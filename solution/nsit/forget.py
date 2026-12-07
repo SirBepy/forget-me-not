@@ -27,7 +27,34 @@ FAILED = ("forget-me-not could not delete anything for this request. Tell the pe
           "the project notes yet.")
 
 
+def _older(project):
+    """Earlier versions by file name: a merged note's old copy sits under its own name, not the keeper's."""
+    found = {}
+    for path in glob.glob(os.path.join(glob.escape(os.path.join(project.knowledge, "archive")), "*.md")):
+        if os.path.basename(path) == "CLAUDE-md.md":
+            continue
+        try:
+            with open(path, encoding="utf-8", errors="replace") as handle:
+                found["archive/" + os.path.basename(path)[:-3]] = " ".join(handle.read(2000).split("---", 2)[-1].split())
+        except OSError:
+            continue
+    return found
+
+
+def done(project, session_id):
+    with project.lock():
+        session = project.read_session(session_id)
+        session.pop("forgetting", None)
+        project.write_session(session_id, session)
+
+
 def _remove(project, note_id):
+    if note_id.startswith("archive/"):
+        try:
+            os.unlink(os.path.join(project.knowledge, note_id + ".md"))
+        except FileNotFoundError:
+            pass
+        return
     notes.remove(project, note_id)
     older = os.path.join(glob.escape(os.path.join(project.knowledge, "archive")),
                          glob.escape(note_id) + "-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*.md")
@@ -55,19 +82,21 @@ def asked(project, session_id, said):
     if not ASKED.search(said):
         return ""
     stored = {i: n for i, n in notes.load(project).items() if not i.startswith("md-")}
-    if not stored:
+    older = _older(project)
+    if not stored and not older:
         return ""
-    listed = "\n".join(f"- id {i}: {n.get('title')} | {' '.join(n['body'].split())[:300]}"
-                       for i, n in list(stored.items())[:80])
+    listed = "\n".join([f"- id {i}: {n.get('title')} | {' '.join(n['body'].split())[:300]}"
+                        for i, n in list(stored.items())[:80]] +
+                       [f"- id {i}: (earlier version) {body[:200]}" for i, body in list(older.items())[-80:]])
     answer = model.call(project, "forget", SYSTEM, SCHEMA, f"Notes:\n{listed}\n\nThe message: {said[:2000]}",
                         model.note_model(), 40)
     if answer is None:
         return FAILED
-    ids = [i for i in answer.get("ids", []) if i in stored]
+    ids = [i for i in answer.get("ids", []) if i in stored or i in older]
     if not ids:
         return ""
     if answer.get("several"):
-        titles = "\n".join(f"- {stored[i].get('title')}" for i in ids)
+        titles = "\n".join(f"- {stored[i].get('title') if i in stored else older[i][:80]}" for i in ids)
         return ("forget-me-not: nothing is deleted yet, because these are different things. List them and ask which "
                 f"to forget; the person can then say \"forget\" and its name.\n{titles}")
     for note_id in ids:

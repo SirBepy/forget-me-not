@@ -14,7 +14,8 @@ from . import redact
 DEFAULT_DIR = "knowledge"
 # Session fields that hold the plugin's own note names and paths.
 NAME_KEYS = ("id", "raw", "last_raw", "shown", "transcript", "passes", "asked", "hit", "warned", "ending", "just_asked",
-             "last_asked", "undo")
+             "last_asked", "undo",
+             "undo_next")
 
 
 class SecretFound(Exception):

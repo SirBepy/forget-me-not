@@ -61,7 +61,8 @@ def _hits(project, tool, tool_input, undo=()):
 def before_tool(project, session_id, tool, tool_input):
     """(why this call must not run, what Claude should be told) for the rules it goes against."""
     stops, reminders, first = [], [], []
-    undo = project.read_session(session_id).get("undo", [])
+    session = project.read_session(session_id)
+    undo = session.get("undo", []) + session.get("undo_next", [])
     for rule, what, by_judge in list(_hits(project, tool, tool_input, undo)):
         state, why = ends.check(project, rule)
         if state == ends.ENDED:
@@ -219,7 +220,7 @@ def after_turn(project, session_id):
             rules.mark(project, rule["id"], add=("broken",))
             # Putting these back is allowed, now and when the person answers.
             for path in changed[:50]:
-                _add(project, session_id, "undo", path)
+                _add(project, session_id, "undo_next", path)
             found.append(f"{', '.join(changed[:5])} changed in this turn. {rules.said(rule)}")
     if found:
         # Once is enough: the next stop of this turn compares with what is there now.

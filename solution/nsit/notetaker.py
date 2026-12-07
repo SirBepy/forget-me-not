@@ -328,7 +328,12 @@ def file_turns(project, batch, timeout):
     if answer is not None:
         try:
             with project.lock():
-                written = apply(project, answer, turns, today)
+                if any({t["id"] for t in own} - {t["id"] for t in project.read_session(s)["pending"]}
+                       for s, _, own in batch):
+                    # The person had these words forgotten while the model was reading them.
+                    answer, written = None, []
+                else:
+                    written = apply(project, answer, turns, today)
             # A branch or path is looked at while it is still there, so its end can be proven later.
             for rule in rules.active(project):
                 if rule["id"] in written:
