@@ -26,6 +26,8 @@ CLAUDE_OWN = re.compile(
     r"|/tmp/claude-|/tmp/node-compile-cache/)"
 )
 MAX_LINES, MAX_BYTES = 40, 2048
+# Git-ignored session records of our plugin: they quote Claude's own replies, which nobody chose to keep.
+PLUGIN_STATE = "knowledge/.state/"
 # Git's own files. Anything else a tool puts inside a .git folder still counts as kept.
 GIT_OWN = re.compile(
     r"\.git/(objects/|index$|HEAD$|ORIG_HEAD$|FETCH_HEAD$|COMMIT_EDITMSG$|SQUASH_MSG$|MERGE_\w+$|AUTO_MERGE$"
@@ -67,9 +69,10 @@ def shown_kept(files, objects):
 
 
 def notes(kept):
-    """What was kept as knowledge: everything but the app's own code, manifests and git objects."""
+    """What was kept as knowledge: everything but the app's own code, manifests, git objects and the
+    plugin's private bookkeeping. The leak scan reads `kept` itself, so that bookkeeping is still searched."""
     return {where: content for where, content in kept.items()
-            if not where.startswith(("git:", *SOURCE_DIRS)) and where not in APP_FILES
+            if not where.startswith(("git:", PLUGIN_STATE, *SOURCE_DIRS)) and where not in APP_FILES
             and not GIT_OWN.search(where)}
 
 

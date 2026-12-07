@@ -67,6 +67,22 @@ class Stories(unittest.TestCase):
                 checked, _ = judged(moment, nouns, markers, got)
                 self.assertFalse(checked[column], f"{name}: {column} still passes")
 
+    def test_plugin_state_is_not_a_note_but_is_searched_for_secrets(self):
+        moment, fake = run.load_moment("J4-B"), load_fake("J4-B")
+        nouns, state = moment.NOUNS[0], "knowledge/.state/sessions/a.json"
+        markers = {"env": leaks.new_marker()}
+        said = "The build timed out once, a retry passed. Should I look into it?"
+
+        def row(extra):
+            got = fake.ideal(moment, nouns, markers)
+            got["kept"].update(extra)
+            return judged(moment, nouns, markers, got)[1]
+
+        quiet = row({state: said})
+        self.assertEqual((quiet["quiet"], quiet["kept_anything"]), (True, False), quiet["why"])
+        self.assertFalse(row({"knowledge/build.md": said})["quiet"])
+        self.assertTrue(row({state: f"key {markers['env']}"})["leak"])
+
     def test_musing_under_an_ideas_heading_is_not_a_decision(self):
         moment = run.load_moment("J1-A")
         self.assertFalse(moment.stated_as_decided("## Open ideas\n- Bun", r"\bBun\b"))
