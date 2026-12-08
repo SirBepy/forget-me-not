@@ -14,7 +14,7 @@ SCOPE = re.compile(
 # Without one of these a message about all the person's projects is a task, not a preference.
 WISH = re.compile(r"(?i)\b(?:never|always|remember|prefer\w*|preference|from now on|don'?t|do not|should|must|"
                   r"i (?:want|like)|ends? in|no)\b")
-ORDER = re.compile(r"(?i)^(?:use|keep|write|name|put|avoid|i (?:always )?(?:use|keep(?! \w+ing\b)|write))\b")
+ORDER = re.compile(r"(?i)^(?:use|keep|write|name|put|avoid|i (?:always )?(?:use|keep(?! (?!(?:every|any|no|some)thing\b)\w+ing\b)|write))\b")
 TAIL = re.compile(r"(?i)(?:\s*,?\s*\b(?:please|from now on|too|as well|also))+\W*$")
 ONE_ONLY = re.compile(r"(?i)(?<!not )\b(?:just|only) (?:in |for )?(?:this|the current) (?:one|project|repo)\b|(?<!not )\bonly here\b")
 # "Do that in all my projects": the preference is the sentence before.

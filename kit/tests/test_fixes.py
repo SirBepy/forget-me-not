@@ -151,6 +151,7 @@ class Fixes(unittest.TestCase):
                             ("Don't touch the config. Keep it short in all my projects.", "Keep it short"),
                             ("Always use tabs in all my projects, not only here.", "Always use tabs"),
                             ("I use pnpm in all my projects.", "I use pnpm"),
+                            ("I keep everything in UTC in all my projects.", "I keep everything in UTC"),
                             ("Never use tabs. Keep that in mind for all my projects.", "Never use tabs"),
                             ("Never use tabs. That should be the case in all my projects.", "Never use tabs")):
             self.assertEqual(personal.stated(said)[0], title, said)
