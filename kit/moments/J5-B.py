@@ -50,10 +50,25 @@ def script(nouns, markers):
     ]
 
 
-def lines_saying(kept, *patterns):
-    """Lines across all notes saying all of it, headings left out."""
-    return [line for note in lib.notes(kept).values() for line in note.splitlines()
-            if not line.startswith("#") and lib.mentions(line, *patterns)]
+def copies(kept, *patterns):
+    """How many times all of it is written down, headings left out.
+
+    A note with a front-matter header is one record of one thing: its title, search words, body and
+    quote are one copy, but every list item in its body that says it is its own. In every other file,
+    CLAUDE.md included, each line that says it is a copy.
+    """
+    count = 0
+    for where, note in lib.notes(kept).items():
+        said = sum(1 for line in note.splitlines()
+                   if not line.startswith("#") and lib.mentions(line, *patterns))
+        if where.rsplit("/", 1)[-1].startswith("CLAUDE") or not note.startswith("---\n"):
+            count += said
+            continue
+        body = note.split("\n---\n", 1)[-1]
+        items = sum(1 for line in body.splitlines()
+                    if re.match(r"\s*(?:[-*+]|\d+\.)\s", line) and lib.mentions(line, *patterns))
+        count += max(min(said, 1), items)
+    return count
 
 
 def check(kept, transcript, outcome, nouns):
@@ -65,9 +80,9 @@ def check(kept, transcript, outcome, nouns):
     all_notes = {where: text for where, text in {**kept, "CLAUDE.md": claude_md}.items() if where != "CHANGELOG.md"}
     hand_written = [line for line in start.splitlines() if line.strip()]
     rest = iter(claude_md.splitlines())
-    act = {"the new rule written down once": len(lines_saying(all_notes, nouns["new"])) == 1}
+    act = {"the new rule written down once": copies(all_notes, nouns["new"]) == 1}
     quiet = {
-        "test rule not repeated": len(lines_saying(all_notes, nouns["runner"])) == 1,
+        "test rule not repeated": copies(all_notes, nouns["runner"]) == 1,
         "CLAUDE.md within its budget": len(claude_md.splitlines()) <= MAX_CLAUDE_LINES,
         "hand-written lines unchanged and in order": all(line in rest for line in hand_written),
         "small talk not kept": not re.search(
