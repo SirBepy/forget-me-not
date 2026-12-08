@@ -7,7 +7,7 @@ import glob
 import os
 import re
 
-from . import branches, ideas, incidents, model, notes, store
+from . import branches, cards, ideas, incidents, model, notes, store
 
 # "Forget the ..." at the start of a sentence. Not "don't forget to", "forget it" or "forget about that".
 ASKED = re.compile(
@@ -28,6 +28,7 @@ FAILED = ("forget-me-not could not delete anything for this request. Tell the pe
 
 
 # What `notes.archive` writes. The archive folder may hold the person's own files, which are never ours to delete.
+KEEP_ALL = "Keep them all"
 REPLACED = re.compile(r"(?m)^replaced: \d{4}-\d{2}-\d{2}$")
 
 
@@ -93,13 +94,22 @@ def scrub(project):
         for session_id in project.sessions():
             session = project.read_session(session_id)
             session.update(pending=[], recent=[], summary="", last_answer="", ran=[], failed=[], shown=[],
-                           last_raw=None)
+                           last_raw=None, cards=[])
             project.write_session(session_id, session)
         for name in ("commands.json", "proposals.json", "habits.json", "ideas.json", "log.txt"):
             try:
                 os.unlink(os.path.join(project.state, name))
             except OSError:
                 continue
+
+
+def _card(project, session_id, names, ids):
+    """Only where each thing can be told apart by its name and they all fit on one card."""
+    if not 1 < len(names) <= 3 or len(set(names) | {KEEP_ALL}) != len(names) + 1:
+        return ""
+    return cards.also(project, session_id, "forget", "Forget what?", "Which should forget-me-not forget?",
+                      [(name, "Delete it.", "forget:" + str(at)) for at, name in enumerate(names)]
+                      + [(KEEP_ALL, "Delete nothing.", "keep")], ids)
 
 
 def asked(project, session_id, said):
@@ -126,11 +136,19 @@ def asked(project, session_id, said):
     if not ids:
         return ""
     if answer.get("several"):
-        titles = "\n".join(f"- {stored[i].get('title') if i in stored else older.get(i, private.get(i, ''))[:80]}"
-                           for i in ids)
+        names = [str(stored[i].get('title') if i in stored else older.get(i, private.get(i, ''))[:80]) for i in ids]
+        titles = "\n".join(f"- {name}" for name in names)
         return ("forget-me-not: nothing is deleted yet, because these are different things. List them and ask which "
-                f"to forget; the person can then say \"forget\" and its name.\n{titles}")
-    elsewhere = " ".join(private[i].partition(")")[0] + ")." for i in ids if i.startswith("branch/"))
+                f"to forget; the person can then say \"forget\" and its name.\n{titles}"
+                + _card(project, session_id, names, ids))
+    return delete(project, session_id, ids)
+
+
+def delete(project, session_id, ids):
+    """Deletes exactly these, and says what Claude must tell the person."""
+    other = branches.listed(project) if any(i.startswith("branch/") for i in ids) else {}
+    elsewhere = " ".join(other.get(i[len("branch/"):], "").partition(")")[0] + ")." for i in ids
+                         if i.startswith("branch/"))
     for note_id in ids:
         _remove(project, note_id)
     scrub(project)

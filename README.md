@@ -81,6 +81,10 @@ A rule is something you told Claude, or a line of `CLAUDE.md`. Those code can ch
 - A rule can hold on some weekdays or hours, or freeze only the committed files so that new ones are fine. When git
   shows that a folder a note is about was renamed, the note follows it.
 - A yes lets it through once, and the exception is written into the note. "This no longer applies" ends the rule.
+- In a chat, Claude asks on a clickable card where it has one (`AskUserQuestion`): "Yes, this once" or "No". The
+  plugin counts a click only on a card it wrote itself, sent word for word with no answer filled in; a closed or
+  unanswered card is a no. Choosing which note to forget and whether a rule still holds work the same way. In
+  `claude -p`, which has no such card, the question is typed.
 - A rule about how code in a folder must be written is checked by a small model call, only for writes into that
   folder. After you overrule it twice it only reminds.
 - Only you can loosen a rule: if Claude tries to edit or delete a rule note or an enforced `CLAUDE.md` line,
@@ -322,5 +326,6 @@ python3 kit/tests/test_upkeep.py     # CLAUDE.md, tidy, note commits, a fake mod
 python3 kit/tests/test_improve.py    # failed commands, narrower guards, renames, forgetting, a fake model
 python3 kit/tests/test_fixes.py      # what broke, preferences, habits, teammates' failures, a fake model
 python3 kit/tests/test_review.py     # what a repository must not make the plugin do, a fake model
+python3 kit/tests/test_cards.py      # what a click on a question card counts for, a fake model
 python kit/run.py smoke --tool ours  # six stories in containers, real billed calls
 ```

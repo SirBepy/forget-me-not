@@ -132,7 +132,7 @@ class Project(unittest.TestCase):
     def hook(self, event, path="", **data):
         data = {"session_id": "s1", "cwd": self.root, **data}
         # No real `claude` on this PATH, so no test here calls a model.
-        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, CLAUDE_CODE_SESSION_ATTENDED="0",
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.root, CLAUDE_CODE_SESSION_ATTENDED=getattr(self, "attended", "0"),
                    PATH=path + "/usr/bin:/bin")
         env.pop("NSIT_CHILD", None)
         run = subprocess.run([sys.executable, "-I", "-B", str(SOLUTION / "scripts" / "nsit.py"), event],

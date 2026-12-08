@@ -8,7 +8,7 @@ import os
 import re
 import subprocess
 
-from . import model, notes, redact, store
+from . import cards, model, notes, redact, store
 
 FILES = ("CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md")
 AGENTS = "AGENTS.md"
@@ -197,7 +197,7 @@ def offer_agents(project):
         project.write_state("agents", {"asked": store.today()})
     return ("forget-me-not: ask the person once, in plain words: \"Claude is not reading your AGENTS.md. It may be "
             "out of date. Always read it?\" If they say yes, add the line `@AGENTS.md` to CLAUDE.md. If not, do "
-            "nothing: it is not asked again.")
+            "nothing: it is not asked again." + cards.hint())
 
 
 def _written(project, name, number):

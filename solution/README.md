@@ -12,6 +12,7 @@ The plugin. What it does, how to install it, what it writes where and every mode
 | `nsit/capture.py`, `nsit/notetaker.py`, `nsit/notes.py`, `nsit/recall.py` | keeping notes and bringing them back |
 | `nsit/branches.py` | what was said on another branch, told for reference |
 | `nsit/rules.py`, `nsit/enforce.py`, `nsit/actions.py`, `nsit/guard.py`, `nsit/clash.py`, `nsit/ends.py` | rules |
+| `nsit/cards.py` | the questions asked on a card, and which click counts |
 | `nsit/claudemd.py`, `nsit/upkeep.py`, `nsit/tidy.py` | `CLAUDE.md` and the tidy pass |
 | `nsit/lessons.py`, `nsit/commits.py`, `nsit/model.py` | lessons, note commits, model calls |
 | `nsit/incidents.py`, `nsit/personal.py`, `nsit/habits.py`, `nsit/ideas.py` | what broke, preferences for all projects, habits, ideas left open |

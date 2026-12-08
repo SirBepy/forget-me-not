@@ -6,7 +6,7 @@ call compares them. A clash means Claude asks first; setting something aside is 
 import os
 import re
 
-from . import actions, model, notes, rules, store
+from . import actions, cards, model, notes, rules, store
 
 CANDIDATES = 6
 BARE_YES = re.compile(r"(?i)^\W*(?:yes|yep|yeah|sure|go ahead|go for it|do it|proceed|ok(?:ay)?,? (?:go|do it))"
@@ -119,8 +119,56 @@ def check(project, session_id, text, skip=None):
         if answer is None:
             verdicts = {i["id"]: ("applies", "") for i in chosen if i.get("type") == "rule"}
         else:
-            verdicts = {v.get("id"): (v.get("verdict"), str(v.get("now") or "")) for v in answer["items"]
-                        if isinstance(v, dict)}
+            verdicts = _verdicts(answer)
+    told, ids, first, passes, asked = _act(project, session_id, session, chosen, verdicts, text)
+    with project.lock():
+        session = project.read_session(session_id)
+        session["asked"] = list(dict.fromkeys(asked))
+        session["just_asked"] = [i for i, (v, _) in verdicts.items() if v == "clash" and i in asked]
+        # The question about an ending gets one reply. A later "no" is about something else.
+        # One asked about by this very message (a preference just stated) still waits for its answer.
+        session["ending"] = [i for i in session["ending"] if i == skip]
+        session["passes"] = session["passes"] + passes
+        project.write_session(session_id, session)
+    return ("forget-me-not:\n\n" + "\n\n".join(told)) if told else "", ids, first
+
+
+def _verdicts(answer):
+    return {v.get("id"): (v.get("verdict"), str(v.get("now") or "")) for v in answer["items"] if isinstance(v, dict)}
+
+
+def answered(project, session_id, wanted, text, verdict=None, ending=False):
+    """A card's answer about the items `wanted`, with the effects of a typed one. A button gives the verdict; words typed
+    on the card are read as a message is. Returns what Claude must be told."""
+    session = project.read_session(session_id)
+    pool = rules.active(project) + [n for n in notes.load(project).values()
+                                    if n.get("type") in ("decision", "fact") and n.get("status") != "ended"]
+    chosen = [item for item in pool if item["id"] in wanted]
+    if not chosen:
+        return ""
+    if not verdict and not ending and BARE_YES.match(text):
+        verdict = "once"
+    if verdict:
+        verdicts = {item["id"]: (verdict, "") for item in chosen}
+    else:
+        marks = dict(session, last_asked=[] if ending else list(wanted), ending=list(wanted) if ending else [])
+        answer = _judge(project, marks, chosen, text)
+        if answer is None:
+            return "forget-me-not could not read that answer, so nothing changed. Ask them to type it."
+        verdicts = _verdicts(answer)
+    told, _, _, passes, asked = _act(project, session_id, session, chosen, verdicts, text)
+    with project.lock():
+        session = project.read_session(session_id)
+        session["asked"] = list(dict.fromkeys(asked))
+        for key in ("just_asked", "ending"):
+            session[key] = [i for i in session[key] if i not in wanted]
+        session["passes"] = session["passes"] + passes
+        project.write_session(session_id, session)
+    return ("forget-me-not:\n\n" + "\n\n".join(told)) if told else ""
+
+
+def _act(project, session_id, session, chosen, verdicts, text):
+    """Carries the verdicts out: (what Claude is told, ids settled, ids to show first, passes, what stays asked)."""
     told, ids, first, passes, asked = [], [], [], [], list(session["asked"])
     speaker, today = project.speaker(), store.today()
     quote = " ".join(text.split())[:200]
@@ -134,12 +182,14 @@ def check(project, session_id, text, skip=None):
             asked.append(item["id"])
             told.append(f"This request goes against something said before. {rules.said(item)} The person expects to "
                         "be asked first, even though they asked for it: do not do the part that goes against it yet. "
-                        "Tell them who said it, when and why, and end your reply with the question \"Still want to?\".")
+                        "Tell them who said it, when and why, and end your reply with the question \"Still want to?\"."
+                        + _card(project, session_id, item, f"{rules.said(item)} Still want to?"))
         elif verdict == "applies" and rule and (not item.get("source") or _enforced(item)):
             # Reporting the block alone leaves the person nothing to answer, so the reply must end on the question.
             told.append(f"This applies to the request. {rules.said(item)} Follow it. If the request cannot be done "
                         "without going against it, even for another reason as well, quote who said it, when and why, "
-                        "and end your reply with a direct question: whether to go against it this once.")
+                        "and end your reply with a direct question: whether to go against it this once."
+                        + _card(project, session_id, item, f"{rules.said(item)} Still want to?"))
         elif verdict == "once" and rule:
             passes.append(item["id"])
             asked = [a for a in asked if a != item["id"]]
@@ -163,13 +213,9 @@ def check(project, session_id, text, skip=None):
             continue
         # The title says what holds; how to do it is often only in the note.
         (first if verdict in ("clash", "applies") and not item.get("source") else ids).append(item["id"])
-    with project.lock():
-        session = project.read_session(session_id)
-        session["asked"] = list(dict.fromkeys(asked))
-        session["just_asked"] = [i for i, (v, _) in verdicts.items() if v == "clash" and i in asked]
-        # The question about an ending gets one reply. A later "no" is about something else.
-        # One asked about by this very message (a preference just stated) still waits for its answer.
-        session["ending"] = [i for i in session["ending"] if i == skip]
-        session["passes"] = session["passes"] + passes
-        project.write_session(session_id, session)
-    return ("forget-me-not:\n\n" + "\n\n".join(told)) if told else "", ids, first
+    return told, ids, first, passes, asked
+
+
+def _card(project, session_id, item, question):
+    return cards.also(project, session_id, "rule", "Rule check", question, [
+        ("Yes, this once", "Do it now. What was said stays.", "once"), ("No", "Leave it.", "no")], [item["id"]])

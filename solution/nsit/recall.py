@@ -2,7 +2,7 @@
 import os
 import re
 
-from . import actions, lessons, notes, personal, store
+from . import actions, cards, lessons, notes, personal, rules, store
 
 NOTE_CAP, INJECT_CAP = 900, 3000
 PATH_KEYS = ("file_path", "path", "notebook_path", "pattern", "glob")
@@ -78,7 +78,32 @@ def for_work(project, session_id, text, paths=(), skip=(), first=()):
             session = project.read_session(session_id)
             session["shown"] = session["shown"] + ids
             project.write_session(session_id, session)
-    return block
+    return block + "".join(_card(project, session_id, found[i]) for i in ids)
+
+
+def _card(project, session_id, note):
+    """Claude may ask about a rule from the note alone, before any check stops it: the card comes with the note."""
+    if store.headless() or note.get("type") != "rule":
+        return ""
+    live = next((r for r in rules.active(project) if r["id"] == note["id"] and rules.applies_today(r)
+                 and not r.get("against") and (r.get("keep_out") or r.get("no_commands") or r.get("judge"))), None)
+    if not live:
+        return ""
+    added = cards.also(project, session_id, "rule", "Rule check", f"{rules.said(live)} Still want to?", [
+        ("Yes, this once", "Do it now. What was said stays.", "once"), ("No", "Leave it.", "no")], [live["id"]],
+        once=True)
+    return f"\nOnly if the request needs the rule \"{live.get('title')}\" set aside, ask first.{added}" if added else ""
+
+
+def opened(project, session_id, tool, tool_input):
+    """The card for a rule note that Claude is opening."""
+    if store.headless() or tool != "Read" or not isinstance(tool_input, dict):
+        return ""
+    full = os.path.realpath(os.path.join(project.root, str(tool_input.get("file_path") or "")))
+    if os.path.dirname(full) != project.knowledge:
+        return ""
+    note = notes.load(project).get(os.path.basename(full)[:-3])
+    return _card(project, session_id, note).lstrip("\n") if note else ""
 
 
 def elsewhere(project, session_id, text):

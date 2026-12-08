@@ -4,8 +4,8 @@ import subprocess
 import sys
 import time
 
-from . import (actions, branches, capture, claudemd, clash, commits, enforce, ends, forget, guard, habits, ideas, incidents,
-               lessons, notes, notetaker, personal, recall, rules, store, tidy, upkeep)
+from . import (actions, branches, capture, cards, claudemd, clash, commits, enforce, ends, forget, guard, habits, ideas,
+               incidents, lessons, notes, notetaker, personal, recall, rules, store, tidy, upkeep)
 
 # Sent through the same hook as a person's words, but not typed by anyone.
 NOT_A_PERSON = ("<task-notification", "<system-reminder", "<command-name", "<local-command")
@@ -92,13 +92,16 @@ def _rules_at_start(project, session_id, source):
     if torn:
         personal.asked(project, torn["id"])
         _asking(project, session_id, torn["id"])
-        return out + [personal.question(project, torn)]
+        return out + [_torn(project, session_id, torn, early=True)]
     if unsure:
         rule, why = unsure[0]
         rules.mark(project, rule["id"], asked_end=store.today())
         _asking(project, session_id, rule["id"])
-        out.append(f"Ask the person once, in your first reply, whether this still holds, because {why}: "
-                   f"{rules.said(rule)} It was meant to last until {notes.until_text(rule)}.")
+        meant = f"{rules.said(rule)} It was meant to last until {notes.until_text(rule)}."
+        card = cards.also(project, session_id, "ending", "Still true?", f"Does this still hold? {meant}", [
+            ("It still holds", "Keep following it.", "keep"), ("It is over", "End the rule.", "off")],
+            [rule["id"]], early=True)
+        out.append(f"Ask the person once, in your first reply, whether this still holds, because {why}: {meant}{card}")
         return out
     install = upkeep.offer(project)
     return out + [install] if install else out
@@ -110,6 +113,21 @@ def _asking(project, session_id, rule_id):
         session = project.read_session(session_id)
         session["ending"] = session["ending"] + [rule_id]
         project.write_session(session_id, session)
+
+
+def _torn(project, session_id, rule, early=False):
+    """The question about a preference that contradicts this project, with its card."""
+    said = personal.question(project, rule)
+    theirs = [item["id"] for item in rules.active(project) + list(notes.load(project).values())
+              if not item.get("personal") and item.get("title") == rule["against"]]
+    if not theirs:
+        return said
+    question = (f"Your preference \"{rule.get('title')}\" (all projects) contradicts this project's "
+                f"\"{rule['against']}\". Which should this project follow?")
+    return said + cards.also(project, session_id, "preference", "Preference", question, [
+        ("This project's", "Drop my preference in this project.", "off"),
+        ("Mine, this once", "Set the project's rule aside for this request only.", "mine")],
+        [rule["id"]], early=early, mine=theirs)
 
 
 def _preference(project, session_id, clean):
@@ -130,7 +148,7 @@ def _preference(project, session_id, clean):
     if rule:
         personal.asked(project, note_id)
         _asking(project, session_id, note_id)
-        told += " " + personal.question(project, rule)
+        told += " " + _torn(project, session_id, rule)
     return told, note_id, rest
 
 
@@ -170,6 +188,11 @@ def prompt(data):
     project.learn(text)
     clean = project.clean(text)[0]
     today = store.today()
+    with project.lock():
+        session = project.read_session(session_id)
+        if session["cards"] or session["refused"]:
+            cards.expire(session)
+            project.write_session(session_id, session)
     added = claudemd.read_agents_from_now(project, clean)
     # A few new lines are read now; many are left to the next session start, which has the time.
     if len(claudemd.stale(project)) <= 15:
@@ -231,6 +254,10 @@ def prompt(data):
     try:
         habits.answered(project, offered, clean)
         habit, command = habits.at_prompt(project, clean)
+        if habit and habits.RISKY.search(command):
+            habit += cards.also(project, session_id, "habit", "Habit", f"Run `{command}` this time too?", [
+                ("Yes, run it", "Run it now.", "run"), ("No", "Leave it, and stop offering it.", "no")],
+                command=command)
         habit = habit or habits.again(project, clean)
         broke = incidents.for_message(project, session_id, clean)
         with project.lock():
@@ -327,6 +354,12 @@ def pre_tool(data):
     project = _project(data)
     tool, tool_input = data.get("tool_name") or "", data.get("tool_input")
     session_id = data.get("session_id")
+    if tool == cards.TOOL:
+        try:
+            reason = cards.before(project, session_id, tool_input, data.get("tool_use_id"))
+        except Exception as error:  # a card that is not checked counts for nothing, so it may be shown
+            reason, _ = None, project.log(f"card check failed: {type(error).__name__} {error}")
+        return _decide("deny", reason) if reason else None
     try:
         reason = guard.check(project, tool, tool_input)
     except Exception as error:  # a check that cannot run must not let a secret through
@@ -365,6 +398,7 @@ def pre_tool(data):
     if command or paths:
         rel = [project.show(os.path.join(project.root, p)) for p in paths]
         shown = recall.for_work(project, session_id, command, rel)
+    shown = shown or recall.opened(project, session_id, tool, tool_input)
     return _context("PreToolUse", "\n\n".join(part for part in (reminder, shown) if part))
 
 
@@ -399,6 +433,50 @@ def post_tool(data):
                 incidents.see(project, data.get("session_id"), f"read {project.show(full)}",
                               str(read["content"])[:20_000], start=True)
     return None
+
+
+def card(data):
+    """The person's answer on a card, which arrives inside the turn and counts as a typed one would."""
+    if data.get("tool_name") != cards.TOOL or store.headless():
+        return None
+    project = _project(data)
+    return _context("PostToolUse", _answered(project, data.get("session_id"), data))
+
+
+def _answered(project, session_id, data):
+    entry, action, said = cards.answer(project, session_id, data)
+    if not entry:
+        return said
+    kind, ids = entry["kind"], entry["id"]
+    if kind == "forget":
+        if action == "keep" or (action is None and not forget.ASKED.search(said)):
+            return "forget-me-not: nothing was deleted."
+        try:
+            if action:
+                # A button deletes the one thing it names, with no model deciding again.
+                return forget.delete(project, session_id, [ids[int(action.partition(":")[2])]])
+            return forget.asked(project, session_id, said) or "forget-me-not: nothing was deleted."
+        except Exception as error:  # the person must hear that nothing was deleted
+            project.log(f"forgetting failed: {type(error).__name__}")
+            return forget.FAILED
+    if kind == "habit":
+        if action == "run":
+            return "forget-me-not: they said yes. Run it now."
+        habits.answered(project, entry["command"], said)
+        return "forget-me-not: they said no. Leave it." if action == "no" else ""
+    if action in ("no", "keep"):
+        with project.lock():
+            session = project.read_session(session_id)
+            session["just_asked"] = [i for i in session["just_asked"] if i not in ids]
+            session["ending"] = [i for i in session["ending"] if i not in ids]
+            if action == "no":
+                session["refused"] = session["refused"] + ids
+            project.write_session(session_id, session)
+        return ("forget-me-not: they said no. Do not do it, in this way or another, and do not ask again."
+                if action == "no" else "forget-me-not: they said it still holds. Follow it.")
+    if action == "mine":
+        return clash.answered(project, session_id, entry["mine"], said, "once")
+    return clash.answered(project, session_id, ids, said, action, ending=kind in ("ending", "preference"))
 
 
 def tool_failed(data):

@@ -8,7 +8,7 @@ import os
 import subprocess
 import time
 
-from . import actions, ends, model, redact, rules
+from . import actions, cards, ends, model, redact, rules
 
 # After the person overrode a judge's stop this often, that rule only reminds.
 JUDGE_OVERRULED = 2
@@ -60,7 +60,7 @@ def _hits(project, tool, tool_input, undo=()):
 
 def before_tool(project, session_id, tool, tool_input):
     """(why this call must not run, what Claude should be told) for the rules it goes against."""
-    stops, reminders, first = [], [], []
+    stops, reminders, first, stopped = [], [], [], []
     session = project.read_session(session_id)
     undo = session.get("undo", []) + session.get("undo_next", [])
     for rule, what, by_judge in list(_hits(project, tool, tool_input, undo)):
@@ -73,28 +73,42 @@ def before_tool(project, session_id, tool, tool_input):
             continue
         entry = rules.record(project, rule["id"])
         dropped = rule.get("unsure") or (by_judge and entry.get("overruled", 0) >= JUDGE_OVERRULED)
-        if (entry.get("broken") or rule["id"] in session["asked"]) and not dropped:
+        # A no on the card holds for the rest of the request, also against a rule that would only remind.
+        if rule["id"] in session["refused"] or ((entry.get("broken") or rule["id"] in session["asked"]) and not dropped):
             rules.mark(project, rule["id"], add=("stopped",), **({"judge_stop": True} if by_judge else {}))
             _add(project, session_id, "asked", rule["id"])
-            _add(project, session_id, "just_asked", rule["id"])
+            if rule["id"] not in session["refused"]:
+                _add(project, session_id, "just_asked", rule["id"])
             stops.append(f"{what[0].upper()}{what[1:]} goes against a rule. {rules.said(rule)}")
+            stopped.append(rule["id"])
         else:
             first.append(rule["id"])
             reminders.append(f"{what} goes against a rule. {rules.said(rule)}")
     if stops:
+        if set(stopped) <= set(project.read_session(session_id)["refused"]):
+            return ("forget-me-not stopped this. " + " ".join(stops) + " The person did not allow it just now: leave "
+                    "it, and do not ask again."), None
+        card = _card(project, session_id, " ".join(stops) + " Still want to?", stopped)
         return ("forget-me-not stopped this. " + " ".join(stops) + " Do not do it another way. Ask the person "
                 "first, quoting who, when and why, and end with the question \"Still want to?\". If they say yes, try "
-                "again and it goes through once. The rule ends only when they say so."), None
+                "again and it goes through once. The rule ends only when they say so." + card), None
     if reminders:
         # Counted only now that the call runs. Claude is told to ask, so a yes next turn answers this.
         for rule_id in first:
             rules.mark(project, rule_id, add=("broken",))
             _add(project, session_id, "hit", rule_id)
             _add(project, session_id, "just_asked", rule_id)
+        card = _card(project, session_id, "Claude was reminded of a rule: " + " ".join(reminders) +
+                     " Carry on with it, this once?", first)
         return None, ("forget-me-not, a reminder: " + " ".join(reminders) + " Unless the person asked you to set "
                       "it aside, do not carry on with this: say what happened and ask them. The next such action "
-                      "will be stopped.")
+                      "will be stopped." + card)
     return None, None
+
+
+def _card(project, session_id, question, ids):
+    return cards.also(project, session_id, "rule", "Rule check", question, [
+        ("Yes, this once", "Do it now. The rule stays.", "once"), ("No", "Leave it. The rule stays.", "no")], ids)
 
 
 def _add(project, session_id, key, rule_id):
@@ -239,5 +253,5 @@ def after_turn(project, session_id):
         then = ("When the rule only freezes what was committed, put it back now and say so." if restorable else
                 "Not all of it was committed before this turn, so restore nothing until they answer.")
         return ("forget-me-not found a rule broken. " + " ".join(found) + " Tell the person plainly that this "
-                f"changed, and ask whether to undo it (`git checkout -- <file>` is allowed). {then}")
+                f"changed, and ask whether to undo it (`git checkout -- <file>` is allowed). {then}" + cards.hint())
     return ""

@@ -9,7 +9,7 @@ import hashlib
 import os
 import re
 
-from . import claudemd, ends, notes, redact, rules, store
+from . import cards, claudemd, ends, notes, redact, rules, store
 
 ARCHIVE = "CLAUDE-md.md"
 NAME = "forget-me-not"
@@ -170,7 +170,8 @@ def ask_text(project):
         return ""
     return ("forget-me-not found project instructions that are out of date. Tell the person what and why, in a "
             "few lines, then make these edits: Claude Code's own prompt is their yes. If they decline, leave them.\n"
-            + "\n".join(f"- {ask}" for ask in asks))
+            + "\n".join(f"- {ask}" for ask in asks)
+            + (cards.hint() if any(ask.startswith("Ask the person") for ask in asks) else ""))
 
 
 def offer(project):
@@ -199,7 +200,7 @@ def offer(project):
     return ("forget-me-not: this project's notes are shared through git, but a teammate has them only with the "
             "plugin. Offer once, in a few lines, to set that up. If the person agrees, merge these two keys into "
             f".claude/settings.json, keeping what is there: {SETTINGS}. Then add this line to CLAUDE.md: "
-            f'"{TEAM_LINE}" If they decline, do nothing more.')
+            f'"{TEAM_LINE}" If they decline, do nothing more.' + cards.hint())
 
 
 def _blocks(project, rule_id):
