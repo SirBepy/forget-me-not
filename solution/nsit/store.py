@@ -15,7 +15,7 @@ DEFAULT_DIR = "knowledge"
 # Session fields that hold the plugin's own note names and paths.
 NAME_KEYS = ("id", "raw", "last_raw", "shown", "transcript", "passes", "asked", "hit", "warned", "ending", "just_asked",
              "last_asked", "undo",
-             "undo_next")
+             "undo_next", "branch_shown")
 
 
 class SecretFound(Exception):
@@ -163,7 +163,8 @@ class Project:
         data = read_json(self.session_path(session))
         data.setdefault("pending", [])
         data.setdefault("recent", [])
-        for key in ("shown", "passes", "asked", "hit", "warned", "ran", "failed", "ending", "just_asked", "last_asked"):
+        for key in ("shown", "passes", "asked", "hit", "warned", "ran", "failed", "ending", "just_asked", "last_asked",
+                    "branch_shown"):
             data.setdefault(key, [])
         data.setdefault("summary", "")
         return data

@@ -4,7 +4,7 @@ import subprocess
 import sys
 import time
 
-from . import (actions, capture, claudemd, clash, commits, enforce, ends, forget, guard, habits, ideas, incidents,
+from . import (actions, branches, capture, claudemd, clash, commits, enforce, ends, forget, guard, habits, ideas, incidents,
                lessons, notes, notetaker, personal, recall, rules, store, tidy, upkeep)
 
 # Sent through the same hook as a person's words, but not typed by anyone.
@@ -33,7 +33,7 @@ def session_start(data):
         # The context lost what was shown, so it may be shown again.
         with project.lock():
             session = project.read_session(session_id)
-            session["shown"] = []
+            session["shown"], session["branch_shown"] = [], []
             project.write_session(session_id, session)
     unfiled = 0
     if source != "compact" and project.sessions():
@@ -205,9 +205,10 @@ def prompt(data):
             except store.SecretFound:
                 project.log("a raw note was not written: it still held something secret")
         turn_id = data.get("prompt_id") or str(time.time())
+        branch = branches.current(project)
         session["pending"].append({"id": turn_id, "day": today, "prompt": rest[:6000], "answer": "",
                                    "raw": raw_id, "at": time.time(), "broke": incidents.reported(rest),
-                                   "skip": not rest, "floated": floated})
+                                   "skip": not rest, "floated": floated, "branch": branch})
         session["last_raw"] = raw_id
         _new_request(session)
         if raw_id:
@@ -241,6 +242,10 @@ def prompt(data):
     shown = recall.for_work(project, session_id, clean, skip=ids, first=first)
     if not told and not shown:
         shown = recall.elsewhere(project, session_id, clean)
+    try:
+        away = branches.for_message(project, session_id, clean)
+    except Exception as error:  # the notes must still be shown
+        away, _ = "", project.log(f"other branches failed: {type(error).__name__} {error}")
     if added:
         told = (told + "\n\n" if told else "") + ("forget-me-not: added `@AGENTS.md` to CLAUDE.md, so AGENTS.md is "
                                                    "read from now on. Say so, and follow it in this chat too.")
@@ -250,7 +255,7 @@ def prompt(data):
             asks = upkeep.ask_text(project)
         except Exception as error:  # the notes must still be shown
             project.log(f"proposals failed: {type(error).__name__} {error}")
-    parts = (mine, told, history, habit, broke, ideas.told(floated), shown, asks)
+    parts = (mine, told, history, habit, broke, ideas.told(floated), shown, away, asks)
     return _context("UserPromptSubmit", "\n\n".join(part for part in parts if part))
 
 

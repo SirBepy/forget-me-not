@@ -177,8 +177,19 @@ def free_id(project, title):
 
 def save(project, note, note_id=None):
     note_id = note_id or free_id(project, note.get("title", ""))
-    project.write(os.path.join(project.knowledge, note_id + ".md"), render(note))
+    path = os.path.join(project.knowledge, note_id + ".md")
+    new, text = not os.path.exists(path), render(note)
+    project.write(path, text)
+    _pointer(project, note_id, text, new)
     return note_id
+
+
+def _pointer(project, note_id, text, new):
+    from . import branches  # branches reads notes
+    try:
+        branches.record(project, note_id, text, new)
+    except Exception as error:  # the note is written either way
+        project.log(f"branch pointer failed: {type(error).__name__}")
 
 
 def amend(project, note_id, entry, status=None):
@@ -190,7 +201,9 @@ def amend(project, note_id, entry, status=None):
         text = re.sub(r"(?m)^status: .*$", f"status: {status}", text, count=1)
     if HISTORY + "\n" not in text:
         text = text.rstrip("\n") + f"\n\n{HISTORY}\n"
-    project.write(path, text.rstrip("\n") + f"\n- {one_line(entry)}\n")
+    text = text.rstrip("\n") + f"\n- {one_line(entry)}\n"
+    project.write(path, text)
+    _pointer(project, note_id, text, False)
 
 
 def archive(project, note_id, day):
@@ -210,10 +223,15 @@ def archive(project, note_id, day):
 
 
 def remove(project, note_id):
+    from . import branches
     try:
         os.unlink(os.path.join(project.knowledge, note_id + ".md"))
     except OSError:
         pass
+    try:
+        branches.drop(project, note_id)
+    except OSError as error:  # the note is gone either way
+        project.log(f"branch pointer not dropped: {type(error).__name__}")
 
 
 def topics(all_notes):

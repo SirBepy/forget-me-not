@@ -123,10 +123,12 @@ never kept, and secrets are removed as everywhere else.
 <summary><b>Preferences for all your projects</b></summary>
 
 Say "for all my projects" (or "in every one of my repos") with a preference or an order. Code, not a model, decides
-that it was said, so say it as one: "always", "never", "I want", "use ...", "answer briefly". A wording code does not
-recognise ("for all my projects: tabs, not spaces") stays a note of this project. A recognised one is written to
-`forget-me-not/` in your Claude folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) and makes no note in the project. Every session in every project starts with these as standing orders, and the ones code
-can check remind and stop like project rules.
+that it was said, so say it as one: "always", "never", "I want", "use ...", "answer briefly", or a bare choice after
+a colon ("for all my projects: tabs, not spaces"). A wording code does not recognise ("for all my projects, tabs are
+nicer") stays a note of this project. A recognised one is written to
+`forget-me-not/` in your Claude folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) and makes no note in the project. Every
+session in every project starts with these as standing orders, and the ones code can check remind and stop like
+project rules.
 
 A rule of a project wins over your preference. When the two plainly contradict, you are asked which this project
 should follow; no answer means the project's. Until the two have been compared, the preference only reminds.
@@ -294,7 +296,11 @@ Both are also options of the plugin itself, under `/plugin`.
 - If the knowledge folder is a link that leads outside the project and git does not show that you made it yourself
   (the link is committed, or there is no git), the plugin stays off there.
 - The rule checks read commands as text. They catch ordinary work, not someone trying to get around them.
-- Notes live on the branch you are on. A separate branch for the knowledge is planned, not built.
+- Notes live on the branch you are on. After a checkout, a message that touches a note written on another branch on
+  this machine gets it as reference only: not in force, with its `--options` left out, and never checked. Notes of
+  `main`, `master`, `develop` and `trunk` are not carried this way, and neither are another person's branches. A note
+  you have not committed yet travels with the checkout, as any file does. A separate branch for the knowledge is
+  planned, not built.
 - There are no slash commands to list, end or pause rules. Say it to Claude, or edit the note.
 
 ## How I steered Claude

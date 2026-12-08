@@ -10,6 +10,7 @@ The plugin. What it does, how to install it, what it writes where and every mode
 | `nsit/hooks.py` | what happens on each event |
 | `nsit/store.py`, `nsit/redact.py` | the only way anything is written, and the secret scan |
 | `nsit/capture.py`, `nsit/notetaker.py`, `nsit/notes.py`, `nsit/recall.py` | keeping notes and bringing them back |
+| `nsit/branches.py` | what was said on another branch, told for reference |
 | `nsit/rules.py`, `nsit/enforce.py`, `nsit/actions.py`, `nsit/guard.py`, `nsit/clash.py`, `nsit/ends.py` | rules |
 | `nsit/claudemd.py`, `nsit/upkeep.py`, `nsit/tidy.py` | `CLAUDE.md` and the tidy pass |
 | `nsit/lessons.py`, `nsit/commits.py`, `nsit/model.py` | lessons, note commits, model calls |

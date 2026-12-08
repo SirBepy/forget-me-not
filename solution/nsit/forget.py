@@ -7,7 +7,7 @@ import glob
 import os
 import re
 
-from . import ideas, incidents, model, notes, store
+from . import branches, ideas, incidents, model, notes, store
 
 # "Forget the ..." at the start of a sentence. Not "don't forget to", "forget it" or "forget about that".
 ASKED = re.compile(
@@ -65,6 +65,9 @@ def _remove(project, note_id):
     if note_id.startswith("idea/"):
         ideas.remove(project, note_id[len("idea/"):])
         return
+    if note_id.startswith("branch/"):
+        branches.drop(project, note_id[len("branch/"):])
+        return
     if note_id.startswith("private/"):
         incidents.remove(project, note_id[len("private/"):])
         return
@@ -107,6 +110,7 @@ def asked(project, session_id, said):
     stored.update({"mine/" + i: n for i, n in notes.load(store.Personal(project)).items()})
     private = {"private/" + i: line for i, line in incidents.listed(project).items()}
     private.update({"idea/" + i: line for i, line in ideas.listed(project).items()})
+    private.update({"branch/" + i: line for i, line in branches.listed(project).items()})
     older = _older(project)
     if not stored and not older and not private:
         return ""
@@ -126,6 +130,7 @@ def asked(project, session_id, said):
                            for i in ids)
         return ("forget-me-not: nothing is deleted yet, because these are different things. List them and ask which "
                 f"to forget; the person can then say \"forget\" and its name.\n{titles}")
+    elsewhere = " ".join(private[i].partition(")")[0] + ")." for i in ids if i.startswith("branch/"))
     for note_id in ids:
         _remove(project, note_id)
     scrub(project)
@@ -135,4 +140,6 @@ def asked(project, session_id, said):
         project.write_session(session_id, session)
     return (f"forget-me-not has deleted {len(ids)} note(s) about this, their older versions and its own working "
             "copies. Do not repeat what was forgotten. Also remove it from CLAUDE.md or your own memory if it is "
-            "there. Tell the person that git history and past chat logs still keep copies.")
+            "there. Tell the person that git history and past chat logs still keep copies."
+            + (f" A note about it also stays committed, and in force, on another branch: {elsewhere} Name that branch."
+               if elsewhere else ""))
