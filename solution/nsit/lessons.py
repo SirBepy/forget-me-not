@@ -68,7 +68,18 @@ def _pieces(command):
     return whole | {p for word in whole for p in re.split(r"[-_.:]", word) if len(p) > 2 and p not in COMMON}
 
 
-def _statuses(command, output):
+def _only_to_root(parts, index, root):
+    """Whether all that `&&` puts before this part is `cd` into the project itself, which changes nothing about it."""
+    while index and parts[index][2] == "&&":
+        index -= 1
+        words = parts[index][0]
+        if len(words) != 2 or words[0] != "cd" \
+                or os.path.realpath(os.path.join(root, words[1])) != os.path.realpath(root):
+            return False
+    return True
+
+
+def _statuses(command, output, root):
     """(command, exit code, what it printed) for each part of a chain that echoes its own `$?` right after it."""
     parts, found, at = actions.chain(command), [], 0
     echoes = [(i, " ".join(p[0][1:])) for i, p in enumerate(parts) if p[0][:1] == ["echo"] and "$?" in " ".join(p[0])]
@@ -76,8 +87,10 @@ def _statuses(command, output):
         if index == 0 or text.count("$?") != 1:
             continue
         ran, _, before, after = parts[index - 1]
-        # After a pipe or && the number is not this command's alone, and `!` turns it round.
-        if before not in ("", ";") or after != ";" or ran[:1] in ([], ["!"]):
+        # After a pipe or && the number is not this command's alone, and `!` turns it round. `cd here &&` is the one
+        # setup that can be dropped: `export X=1 && run` or `cd sub && run` is not the same command as `run`.
+        if before not in ("", ";", "&&") or after != ";" or ran[:1] in ([], ["!"]) \
+                or not _only_to_root(parts, index - 1, root):
             continue
         head, tail = text.split("$?")
         hits = list(re.finditer(rf"(?m)^{re.escape(head)}(\d{{1,3}}){re.escape(tail)}\r?$", output))
@@ -327,7 +340,7 @@ def succeeded(project, session_id, command, output="", part=False):
     raw, one_line = str(command), "\n" not in str(command).strip()
     command = norm(command)
     alone = _alone(raw)
-    statuses = [] if alone else _statuses(raw, output)
+    statuses = [] if alone else _statuses(raw, output, project.root)
     # Alone or joined by && alone, exit 0 proves every part of it.
     if not re.search(r"[;|\n]", raw.strip()):
         _forget_record(project, alone or command)

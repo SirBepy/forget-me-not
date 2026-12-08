@@ -140,6 +140,21 @@ class Improve(unittest.TestCase):
         self.work('sh scripts/e2e.sh | tail -1; echo "exit=$?"', session_id="s3", stdout="x\nexit=1")
         self.assertNotIn("e2e", str(self.project.read_state("commands")))
 
+    def test_a_command_that_worked_after_a_cd_is_the_fix(self):
+        self.say("Run the tests, and find the command that works.")
+        self.work('sh scripts/test-old.sh; echo "exit=$?"; ls scripts', stdout="runner removed\nexit=1\ne2e.sh")
+        self.work(f'cd {self.project.root} && sh scripts/e2e.sh; echo "exit=$?"', stdout="4 passed\nexit=0")
+        self.says("notes", {"notes": [], "raw": [], "summary": "tests", "lessons": [
+            {"k": 1, "title": "Run tests with e2e.sh", "why": "test-old uses a removed runner."}]})
+        self.stop()
+        self.assertEqual([(n["command"], n["fix"]) for n in self.lessons()],
+                         [("sh scripts/test-old.sh", "sh scripts/e2e.sh")])
+        # With another setup before it, it is not the same command: nothing is concluded about `lint.sh` alone.
+        for command in ('cd sub && sh scripts/lint.sh; echo "exit=$?"',
+                        'export STAGE=test && sh scripts/lint.sh; echo "exit=$?"'):
+            self.work(command, session_id="s2", stdout="exit=1")
+        self.assertNotIn("lint", str(self.project.read_state("commands")))
+
     def test_an_exit_code_that_cannot_be_told_apart_is_not_read(self):
         self.say("count them")
         # A bare number may be what the command printed, a cut output may have lost a marker, `!` turns it round.
