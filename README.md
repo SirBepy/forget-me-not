@@ -1,19 +1,51 @@
+<p align="center">
+  <img src="assets/banner.png" alt="forget-me-not: a project memory for Claude Code" width="100%">
+</p>
+
 # forget-me-not
 
-A Claude Code plugin that gives a project a memory. It keeps what was decided, with who said it, when and why,
-brings it back when the work touches it, holds Claude to the rules, and keeps `CLAUDE.md` current.
+<p align="center">
+  <b>A Claude Code plugin that gives a project a memory.</b>
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> · <a href="#what-it-does">What it does</a> · <a href="#what-it-writes-and-where">What it writes</a> · <a href="#model-and-network-calls">Network calls</a> · <a href="#secrets">Secrets</a>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Claude%20Code-plugin-3f7ae8?style=flat-square" alt="Claude Code plugin">
+  <img src="https://img.shields.io/badge/Python-3.9%2B-3f7ae8?style=flat-square&logo=python&logoColor=white" alt="Python 3.9 or later">
+  <img src="https://img.shields.io/badge/macOS%20%7C%20Linux-3f7ae8?style=flat-square" alt="macOS or Linux">
+  <img src="https://img.shields.io/badge/network-model%20calls%20only-ffc928?style=flat-square" alt="Network: model calls only">
+</p>
+
+It keeps what was decided, with who said it, when and why, brings it back when the work touches it, holds Claude to
+the rules, and keeps `CLAUDE.md` current.
 
 ## Install
 
-In Claude Code:
+In Claude Code (v2.1.275 or later):
+
+```
+/plugin install forget-me-not --marketplace SirBepy/forget-me-not
+```
+
+Confirm the marketplace and pick a scope. On an older version, use two steps:
 
 ```
 /plugin marketplace add SirBepy/forget-me-not
 /plugin install forget-me-not@forget-me-not
 ```
 
-Needs macOS or Linux and Python 3.9 or later as `python3`. Git is optional. There is nothing to set up: work as
-usual, and a `knowledge/` folder appears in your project once something is worth keeping.
+| You need | Note |
+|---|---|
+| macOS or Linux | tested on Linux with Claude Code 2.1.332 and 2.1.334 |
+| Claude Code, signed in | the plugin's model calls run on your own login |
+| Python 3.9 or later, as `python3` | standard library only, nothing to `pip install` |
+| Git | optional |
+
+There is nothing to set up: work as usual, and a `knowledge/` folder appears in your project once something is worth
+keeping.
 
 **For teammates.** Claude Code never installs a plugin on its own. Once a shared project (one with a git remote) has
 notes, the plugin offers, one time and only with you at the keyboard, to add itself to `.claude/settings.json` and one
@@ -35,7 +67,10 @@ To try it from a clone without installing: `./try-plugin ~/some-project`.
 | Keep the instructions clean | Outdated `CLAUDE.md` lines are replaced, not contradicted. Notes that repeat each other are merged. |
 | Stop a rule being broken again | The first break gets a reminder. Every later one, in any session, is refused until you say yes. |
 
-### Rules
+Each part in detail:
+
+<details>
+<summary><b>Rules</b></summary>
 
 A rule is something you told Claude, or a line of `CLAUDE.md`. Those code can check ("leave `src/legacy/` alone",
 "no deploys on Fridays", "never hand-edit `src/gen/`") are enforced:
@@ -51,7 +86,10 @@ A rule is something you told Claude, or a line of `CLAUDE.md`. Those code can ch
 - Only you can loosen a rule: if Claude tries to edit or delete a rule note or an enforced `CLAUDE.md` line,
   Claude Code asks you.
 
-### Commands that failed
+</details>
+
+<details>
+<summary><b>Commands that failed</b></summary>
 
 - Held back: only a command Claude chose itself, and only for a failure seen on your machine. It needs a known
   working command, or three failures with nothing changed in between.
@@ -68,7 +106,10 @@ A rule is something you told Claude, or a line of `CLAUDE.md`. Those code can ch
   migration just to see. Your own folder keeps a private count of how often their failures also happened to you:
   after three, mostly yes means Claude takes the other way at once, mostly no means it only mentions it.
 
-### What broke
+</details>
+
+<details>
+<summary><b>What broke</b></summary>
 
 For a message that reports something broken ("the totals check fails"), code keeps the redacted end of each command's
 output and the start of each file read while Claude works on it, and the note-taker writes down what broke, the cause
@@ -76,7 +117,10 @@ and the fix. The wrong value or name is kept, since without it the note is of li
 `knowledge/.state/`, which git ignores, and are shown when a later session starts. `.env`, key and credential files are
 never kept, and secrets are removed as everywhere else.
 
-### Preferences for all your projects
+</details>
+
+<details>
+<summary><b>Preferences for all your projects</b></summary>
 
 Say "for all my projects" (or "in every one of my repos") with a preference or an order. Code, not a model, decides
 that it was said; it is written to `forget-me-not/` in your Claude folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) and
@@ -86,7 +130,10 @@ can check remind and stop like project rules.
 A rule of a project wins over your preference. When the two plainly contradict, you are asked which this project
 should follow; no answer means the project's. Until the two have been compared, the preference only reminds.
 
-### Habits
+</details>
+
+<details>
+<summary><b>Habits</b></summary>
 
 When you write a command out in a request and it works, code counts it with the words and folders of the request. The
 third time, the next request like it gets the command run too, and Claude says so. A "no" drops the habit. A push,
@@ -97,24 +144,36 @@ committed to a repository is ignored.
 "Same again" works from the first time: a later request that says "again" and names something those commands do is
 told which commands you wrote out last time. Commands that look hard to take back are left out.
 
-### Ideas left open
+</details>
+
+<details>
+<summary><b>Ideas left open</b></summary>
 
 Something you only wondered about ("maybe every date should go through one function") makes no note, since nothing
 was decided. Code keeps the sentence in `knowledge/.state/`. When a later message points back to it ("that date
 function I floated, let's do it"), Claude is shown the sentence, and the decision is then written with its names.
 
-### AGENTS.md
+</details>
+
+<details>
+<summary><b>AGENTS.md</b></summary>
 
 Its lines count as rules when Claude reads the file: there is no `CLAUDE.md`, or `CLAUDE.md` imports it. Otherwise
 you are asked once whether to always read it. A yes, or saying "always read AGENTS.md", adds `@AGENTS.md` to
 `CLAUDE.md`. `AGENTS.md` itself is never rewritten.
 
-### Forgetting
+</details>
+
+<details>
+<summary><b>Forgetting</b></summary>
 
 "Forget the ..." deletes the matching note, its earlier versions and the plugin's working copies. When your words
 fit several different notes, you are asked which. Git history and Claude Code's chat records keep their copies.
 
-### CLAUDE.md
+</details>
+
+<details>
+<summary><b>CLAUDE.md</b></summary>
 
 A line is changed when:
 
@@ -127,6 +186,27 @@ is your yes. In `claude -p`, where nobody can answer, the change is made directl
 actions or has an end condition is only changed on code proof or when you called it off. Every replaced or removed
 line is kept in `knowledge/archive/CLAUDE-md.md`, which is never loaded on its own. A sentence that runs over
 several lines is not reworded or removed directly: you are asked.
+
+</details>
+
+## How it works
+
+```mermaid
+flowchart LR
+    you([You and Claude work]) --> checks[Code checks<br>every tool call]
+    you --> taker[Note-taker<br>after each turn]
+    checks -- rule broken --> stop[Reminder, then refusal]
+    taker --> notes[(knowledge/)]
+    notes --> back[Shown when your message,<br>a file or a command touches it]
+    back --> you
+    notes --> checks
+    classDef core fill:#3f7ae8,stroke:#a9d4ff,color:#fff
+    classDef other fill:#17213a,stroke:#3f7ae8,color:#fff
+    classDef warn fill:#ffc928,stroke:#fff,color:#17213a
+    class notes core
+    class you,checks,taker,back other
+    class stop warn
+```
 
 ## What it writes, and where
 
@@ -146,13 +226,6 @@ inside a work commit. A leading ticket id of your commit message (`ABC-12`, `#34
 own files under `knowledge/` are staged, on the current branch, and your commit hooks run as usual. Nothing is
 committed during a rebase, merge, cherry-pick or revert, on a detached HEAD, before an amend, or without git.
 Nothing is pushed or fetched.
-
-## Settings
-
-| Setting | Default | Values |
-|---|---|---|
-| Where the knowledge is kept (`NSIT_KNOWLEDGE_DIR`) | `knowledge` | a folder; an absolute path outside the project gets one subfolder per project |
-| When the notes are committed (`NSIT_COMMIT_NOTES`) | `with-commits` | `with-commits`: just before Claude commits work. `every-change`: after each filing. `off`: never |
 
 ## Model and network calls
 
@@ -198,6 +271,15 @@ A match drops the whole sentence; nothing is masked. A decision lost this way le
 ordinary text, and a credential stored under a harmless-looking name such as `SERVER=` is not recognised as an
 `.env` value. A false alarm costs one sentence of a note. Claude Code's own chat records keep everything you type,
 with or without this plugin.
+
+## Settings
+
+| Setting | Default | Values |
+|---|---|---|
+| Where the knowledge is kept (`NSIT_KNOWLEDGE_DIR`) | `knowledge` | a folder; an absolute path outside the project gets one subfolder per project |
+| When the notes are committed (`NSIT_COMMIT_NOTES`) | `with-commits` | `with-commits`: just before Claude commits work. `every-change`: after each filing. `off`: never |
+
+Both are also options of the plugin itself, under `/plugin`.
 
 ## Limits
 
