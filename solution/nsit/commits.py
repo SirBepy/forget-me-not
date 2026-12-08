@@ -30,19 +30,52 @@ def mode():
     return chosen if chosen in MODES else MODES[0]
 
 
-def message_of(command):
-    """The message of the `git commit` in a shell command ("" when it gives none), or None when there is none."""
+def _into(folder, target, root):
+    if target in ("$CLAUDE_PROJECT_DIR", "${CLAUDE_PROJECT_DIR}", "$(git rev-parse --show-toplevel)"):
+        return root or folder
+    # Any other variable, and `cd -`, cannot be followed, so it counts as somewhere else.
+    if target == "-" or "$" in target or "`" in target:
+        return os.sep
+    return os.path.join(folder, os.path.expanduser(target))
+
+
+def _inside(root, folder):
+    """Does a commit made in this folder land in the project's own repository?"""
+    folder = os.path.realpath(folder)
+    if not (folder + os.sep).startswith(root + os.sep):
+        return False
+    while folder != root:
+        if os.path.exists(os.path.join(folder, ".git")):
+            return False
+        folder = os.path.dirname(folder)
+    return True
+
+
+def message_of(command, root=None, cwd=None):
+    """The message of the `git commit` in a shell command ("" when it gives none), or None when there is none.
+
+    With `root`, a commit that `cd` or `-C` sends to another repository counts as none.
+    """
+    where = cwd or root or ""
     for words, _ in actions.segments(command):
         name, args = actions._program(words)
+        if name in ("cd", "pushd"):
+            where = _into(where, next((a for a in args if a == "-" or not a.startswith("-")), "~"), root)
         if name != "git":
             continue
+        at = where
         while len(args) > 1 and args[0] in ("-C", "-c"):
+            if args[0] == "-C":
+                at = _into(at, args[1], root)
             args = args[2:]
+        # A repository made in this very command is not the project's.
+        if root and args[:1] == ["init"]:
+            return None
         if args[:1] and args[0] in MOVES:
             return None
         if args[:1] != ["commit"]:
             continue
-        if any(ON_LAST.match(arg) for arg in args[1:]):
+        if any(ON_LAST.match(arg) for arg in args[1:]) or (root and not _inside(root, at)):
             return None
         message = ""
         for index, arg in enumerate(args):

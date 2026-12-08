@@ -432,7 +432,7 @@ def _repeats(lines):
     """
     fenced, found = False, []
     for index, raw in enumerate(lines):
-        if raw.lstrip().startswith("```"):
+        if raw.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
         if fenced or not index or not BULLET.match(raw) or raw.rstrip() != lines[index - 1].rstrip():
             continue

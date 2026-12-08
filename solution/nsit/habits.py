@@ -15,7 +15,8 @@ RISKY = re.compile(
     r"(?i)(?<![a-z])(?:push\w*|deploy\w*|publish\w*|releas\w*|ship|delet\w*|destroy\w*|drop\w*|rm|rmdir|remov\w*|prune|"
     r"purge|wipe|reset|flush\w*|roll-?back\w*|charg\w*|refund\w*|revok\w*|clean\w*|send\w*|e?-?mail\w*|notify|migrat\w*|seed\w*|prod|production|apply|merge|rebase|force|"
     r"upload\w*|sync|rsync|curl|wget|ssh|scp|sftp|ftp|sudo|kill\w*|truncate|dd|git|gh|terraform|kubectl|helm|docker|aws|az|"
-    r"gcloud|gsutil|psql|mysql|vercel|netlify|fly|flyctl|heroku|firebase)"
+    r"gcloud|gsutil|psql|mysql|vercel|netlify|fly|flyctl|heroku|firebase|alembic|upgrade\w*|downgrade\w*|ansible\w*|"
+    r"pulumi|railway|schema)"
     r"(?![a-z])")
 NO = re.compile(r"(?i)^\W*(?:no|nope)\b|\b(?:don'?t|do not|stop|no need to|never)\s+(?:\w+\s+)?(?:run|running|do|doing)\b")
 SKIP_WORDS = frozenset("then also run after please tell one line returns return".split())

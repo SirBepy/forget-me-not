@@ -12,8 +12,8 @@ from . import notes, redact
 BROKEN = re.compile(r"(?i)\b(?:fail(?:s|ed|ing|ure)?|broken?|broke|errors?|crash(?:es|ed|ing)?|bug|wrong|stuck|"
                     r"(?:doesn'?t|does not|isn'?t|stopped|not) work(?:s|ing)?)\b")
 # Their content is never kept, not even redacted.
-SECRET_PATH = re.compile(r"(?i)(?:^|[\s/'\"=<])(?:\.env[\w.-]*|[\w.-]*\.(?:pem|key|p12|pfx|keystore)|id_(?:rsa|ed\w+)|"
-                         r"\.npmrc|\.netrc|\.pgpass|[\w.-]*(?:credential|secret)[\w.-]*)(?=$|[\s'\"/;|&)>])|\bprintenv\b")
+SECRET_PATH = re.compile(r"(?i)(?:^|[\s/'\"=<])(?:\.env[\w.-]*|(?!(?:process|import\.meta)\.env)[\w-][\w.-]*\.env(?:\.[\w-]+)*|"
+                         r"[\w.-]*\.(?:pem|key|p12|pfx|keystore)|id_(?:rsa|ed\w+)|\.npmrc|\.pypirc|\.netrc|\.pgpass|[\w.-]*(?:credential|secret)[\w.-]*)(?=$|[\s'\"/;|&)>])|\bprintenv\b")
 ENTRIES, ENTRY_CHARS, TRACE_CHARS, KEEP, SHOWN, SHOWN_CHARS = 12, 600, 5000, 20, 6, 1600
 
 

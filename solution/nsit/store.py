@@ -22,6 +22,10 @@ class SecretFound(Exception):
     pass
 
 
+class Unsafe(Exception):
+    """The project itself would send the plugin's writes outside it."""
+
+
 def headless():
     """Nobody is at the keyboard: `claude -p` or the SDK."""
     return os.environ.get("CLAUDE_CODE_SESSION_ATTENDED") == "0" or \
@@ -30,7 +34,9 @@ def headless():
 
 def _git(cwd, *args):
     try:
-        run = subprocess.run(["git", "-C", cwd, *args], capture_output=True, text=True, errors="replace", timeout=5)
+        # A repository's config can name a command for git to run as its file monitor.
+        run = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", cwd, *args], capture_output=True, text=True,
+                             errors="replace", timeout=5)
     except (OSError, ValueError, subprocess.SubprocessError):
         return ""
     return run.stdout.strip() if run.returncode == 0 else ""
@@ -45,6 +51,7 @@ class Project:
         # A home folder under git would otherwise swallow every project below it.
         self.root = os.path.realpath(top) if top and os.path.realpath(top) != os.path.expanduser("~") else start
         self.knowledge = self._knowledge_dir()
+        self._refuse_planted_links(top)
         self.state = os.path.join(self.knowledge, ".state")
         self.transcript = transcript
         self._known = None
@@ -55,6 +62,7 @@ class Project:
         setting = (os.environ.get("NSIT_KNOWLEDGE_DIR") or os.environ.get("CLAUDE_PLUGIN_OPTION_KNOWLEDGE_DIR")
                    or DEFAULT_DIR).strip()
         setting = os.path.expanduser(setting)
+        self._named = os.path.normpath(os.path.join(self.root, setting))
         if not os.path.isabs(setting):
             return os.path.realpath(os.path.join(self.root, setting))
         setting = os.path.realpath(setting)
@@ -62,6 +70,26 @@ class Project:
             return setting
         # A shared place outside the project keeps one folder per project.
         return os.path.join(setting, os.path.basename(self.root))
+
+    def _refuse_planted_links(self, top):
+        """A committed link would send the plugin's writes anywhere on this machine. One the person made is theirs,
+        and only git can tell the two apart."""
+        if not self._named.startswith(self.root + os.sep):
+            return
+        paths, at = [], self.root
+        for part in os.path.relpath(self._named, self.root).split(os.sep):
+            at = os.path.join(at, part)
+            paths.append(at)
+        paths += [os.path.join(at, *inner) for inner in
+                  ((".state",), (".state", "sessions"), (".state", "snapshots"), ("archive",))]
+        for path in paths:
+            if not os.path.islink(path) or (os.path.realpath(path) + os.sep).startswith(self.root + os.sep):
+                continue
+            # By where it really sits: git lists nothing beyond a link. Without case, as some disks open it.
+            real = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+            rel = os.path.relpath(real, self.root).replace(os.sep, "/")
+            if not top or (not rel.startswith("..") and _git(self.root, "ls-files", "--", f":(icase,literal){rel}")):
+                raise Unsafe(path)
 
     @property
     def known(self):
@@ -111,7 +139,7 @@ class Project:
             yield
             return
         self.ensure_state()
-        with open(os.path.join(self.state, "lock"), "a") as handle:
+        with _append(os.path.join(self.state, "lock")) as handle:
             deadline = time.time() + wait
             while True:
                 try:
@@ -161,9 +189,20 @@ class Project:
         """State files git carries. A repository can force an ignored file in, so none of those steers Claude, and
         none is written to, which would publish what is private."""
         if self._tracked is None:
-            out = _git(self.state, "ls-files") if os.path.isdir(self.state) else ""
+            names = []
+            if os.path.isdir(self.state):
+                rel = os.path.relpath(os.path.realpath(self.state), self.root).replace(os.sep, "/")
+                if rel.startswith(".."):
+                    # Outside the project, in a folder the person chose.
+                    names = _git(self.state, "ls-files", "-z").split("\0")
+                else:
+                    # Asked from the root, never from inside: committed files can make git take `.state` for a
+                    # repository of its own and run what its config names.
+                    out = _git(self.root, "ls-files", "-z", "--recurse-submodules", "--",
+                               "." if rel == "." else f":(icase,literal){rel}")
+                    names = [name if rel == "." else name[len(rel) + 1:] for name in out.split("\0")]
             # Compared without case: a disk may open `Habits.json` as `habits.json`.
-            self._tracked = {line.lower() for line in out.splitlines()}
+            self._tracked = {name.lower() for name in names if name}
         return self._tracked
 
     def read_state(self, name):
@@ -188,7 +227,7 @@ class Project:
             self.ensure_state()
             # Cleaned before it is cut: a cut key would no longer look like one.
             line = self.clean(f"{now()} {message}")[0][:600].replace("\n", " | ")
-            with open(os.path.join(self.state, "log.txt"), "a", encoding="utf-8", errors="replace") as out:
+            with _append(os.path.join(self.state, "log.txt")) as out:
                 out.write(line + "\n")
         except OSError:
             pass
@@ -225,6 +264,12 @@ class Personal(Project):
     def write_state(self, name, data):
         self.ensure_state()
         super().write_state(name, data)
+
+
+def _append(path):
+    """For adding to a file. A link standing in its place is refused, not followed."""
+    handle = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o644)
+    return os.fdopen(handle, "a", encoding="utf-8", errors="replace")
 
 
 def _replace(path, text):

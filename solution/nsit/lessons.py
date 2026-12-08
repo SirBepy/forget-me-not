@@ -504,7 +504,9 @@ def before_run(project, session_id, command):
         if not old or old[-1] not in parts or record.get("temporary") or not _fresh(record) or _named(failing, said):
             continue
         days = ", ".join(dict.fromkeys(record.get("days", [])))
-        note = next((n for n in _live_lessons(project) if _simple(n["command"])[-1:] == old[-1:]), None)
+        # Only the person's own lesson picks the command Claude is told to run: not a teammate's, not an unsigned one.
+        note = next((n for n in _live_lessons(project)
+                     if _simple(n["command"])[-1:] == old[-1:] and n.get("said_by") == project.speaker()), None)
         if note and not all(p in parts for p in _simple(note.get("fix", ""))):
             why = note.get("why") or note.get("title")
             return (f"forget-me-not: `{failing}` failed here on {days}. {why} What worked: `{note.get('fix')}`. Run "

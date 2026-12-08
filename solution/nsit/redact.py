@@ -328,6 +328,10 @@ def is_name(value, known=()):
     return not any(p.search(value) for p in SHAPES) and not any(k in value for k in known)
 
 
+# Under these names even a plain lower-case word is taken for the secret.
+SECRET_NAME = re.compile(r"(?i)key|token|secret|pass|pwd|pw|cred|auth|salt|private|login|pin")
+
+
 def _worth_guarding(value):
     low = value.lower()
     if len(value) < 6 or low in TRIVIAL or (value.isdigit() and len(value) < 8):
@@ -346,6 +350,9 @@ def _plain_setting(key, value):
 
 
 def _file_values(path):
+    # Opening a named pipe waits for a writer, which would hang every hook.
+    if not os.path.isfile(path):
+        return []
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
             lines = handle.read(200_000).splitlines()
@@ -365,7 +372,9 @@ def _file_values(path):
                 value = value[1:].split(value[0])[0]
             else:
                 value = value.split(" #")[0].strip()
-            if not _plain_setting(key, value):
+            # `DB_CONNECTION=sqlite`: guarded, the word would be withheld from every sentence that holds it.
+            word = value.isalpha() and value.islower() and len(value) < 12 and not SECRET_NAME.search(key)
+            if not word and not _plain_setting(key, value):
                 out.append(value)
             continue
         if data:

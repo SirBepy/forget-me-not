@@ -31,6 +31,11 @@ def main(args):
             return
         data = json.loads(sys.stdin.buffer.read().decode("utf-8", errors="replace") or "{}")
         out = EVENTS[args[0]](data)
+    except store.Unsafe:
+        if args[0] != "session-start":
+            return
+        out = {"systemMessage": "forget-me-not is off here: a link in the project would make it write outside "
+                                "it."}
     except Exception as error:
         start = args[1] if args[0] in BACKGROUND else data.get("cwd") or os.getcwd()
         store.Project(start).log(f"{args[0]} failed: {type(error).__name__} {error}")

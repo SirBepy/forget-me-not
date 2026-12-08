@@ -243,7 +243,8 @@ def removed(tool, tool_input):
 
 def committed(project, rel):
     """Is this file already part of the project's history? Without git, whatever is there counts."""
-    if glob.has_magic(rel):
+    # `app/[id]/page.tsx` is a real file name, not a pattern.
+    if glob.has_magic(rel) and not os.path.exists(os.path.join(project.root, rel)):
         # `rm db/*.sql` reaches whatever the pattern matches.
         return any(committed(project, project.show(found))
                    for found in glob.glob(os.path.join(glob.escape(project.root), rel))[:200])

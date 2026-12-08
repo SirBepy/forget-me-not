@@ -343,7 +343,7 @@ def pre_tool(data):
         project.log(f"rule check failed: {type(error).__name__} {error}")
     if _command(data) and commits.mode() == "with-commits":
         try:
-            message = commits.message_of(_command(data))
+            message = commits.message_of(_command(data), project.root, data.get("cwd"))
             if message is not None and commits.commit(project, message) is None:
                 # Run now, the person's commit would fail on git's lock.
                 return _decide("deny", "forget-me-not is still committing the project notes, held up by this "

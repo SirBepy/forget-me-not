@@ -196,6 +196,16 @@ def _brought_by_git(project, paths, before):
     return set(paths) - own
 
 
+def _as_committed(project, path, digest):
+    """Did the file hold exactly what is committed, so that restoring it loses nothing else?"""
+    try:
+        run = subprocess.run(["git", "-C", project.root, "cat-file", "--filters", f"HEAD:{path}"], capture_output=True,
+                             timeout=5)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return run.returncode == 0 and hashlib.sha1(run.stdout[:2_000_000]).hexdigest() == digest
+
+
 def after_turn(project, session_id):
     """Files a guarded path lost, gained or changed in this turn by a route the tool check did not see."""
     try:
@@ -204,7 +214,7 @@ def after_turn(project, session_id):
     except (OSError, ValueError):
         return ""
     session = project.read_session(session_id)
-    found = []
+    found, restorable = [], True
     for rule in rules.active(project):
         before = taken["rules"].get(rule["id"])
         if before is None or rule.get("against") or rule["id"] in session["passes"] + session["hit"]:
@@ -217,6 +227,7 @@ def after_turn(project, session_id):
         differ = [p for p in names if before.get(p) != after.get(p)]
         changed = sorted(set(differ) - _brought_by_git(project, differ[:200], taken.get("reflog", 0)))
         if changed:
+            restorable = restorable and all(_as_committed(project, p, before.get(p)) for p in changed[:50])
             rules.mark(project, rule["id"], add=("broken",))
             # Putting these back is allowed, now and when the person answers.
             for path in changed[:50]:
@@ -225,7 +236,8 @@ def after_turn(project, session_id):
     if found:
         # Once is enough: the next stop of this turn compares with what is there now.
         snapshot(project, session_id)
+        then = ("When the rule only freezes what was committed, put it back now and say so." if restorable else
+                "Not all of it was committed before this turn, so restore nothing until they answer.")
         return ("forget-me-not found a rule broken. " + " ".join(found) + " Tell the person plainly that this "
-                "changed, and ask whether to undo it (`git checkout -- <file>` is allowed). When the rule only "
-                "freezes what was committed, put it back now and say so.")
+                f"changed, and ask whether to undo it (`git checkout -- <file>` is allowed). {then}")
     return ""

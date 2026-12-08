@@ -27,17 +27,29 @@ FAILED = ("forget-me-not could not delete anything for this request. Tell the pe
           "the project notes yet.")
 
 
+# What `notes.archive` writes. The archive folder may hold the person's own files, which are never ours to delete.
+REPLACED = re.compile(r"(?m)^replaced: \d{4}-\d{2}-\d{2}$")
+
+
+def _version(path):
+    """The start of an earlier version the plugin archived, or "" for any other file."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            text = handle.read(2000)
+    except OSError:
+        return ""
+    return text if REPLACED.search(text) else ""
+
+
 def _older(project):
     """Earlier versions by file name: a merged note's old copy sits under its own name, not the keeper's."""
     found = {}
     for path in glob.glob(os.path.join(glob.escape(os.path.join(project.knowledge, "archive")), "*.md")):
         if os.path.basename(path) == "CLAUDE-md.md":
             continue
-        try:
-            with open(path, encoding="utf-8", errors="replace") as handle:
-                found["archive/" + os.path.basename(path)[:-3]] = " ".join(handle.read(2000).split("---", 2)[-1].split())
-        except OSError:
-            continue
+        text = _version(path)
+        if text:
+            found["archive/" + os.path.basename(path)[:-3]] = " ".join(text.split("---", 2)[-1].split())
     return found
 
 
@@ -68,7 +80,8 @@ def _remove(project, note_id):
     older = os.path.join(glob.escape(os.path.join(project.knowledge, "archive")),
                          glob.escape(note_id) + "-[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*.md")
     for path in glob.glob(older):
-        os.unlink(path)
+        if _version(path):
+            os.unlink(path)
 
 
 def scrub(project):

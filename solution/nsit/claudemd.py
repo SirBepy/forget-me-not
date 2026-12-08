@@ -94,7 +94,7 @@ def _lines(project, names):
         fenced = False
         for number, raw in enumerate(text.splitlines(), 1):
             line = raw.strip()
-            if line.startswith("```"):
+            if line.startswith(("```", "~~~")):
                 fenced = not fenced
                 continue
             line = bare(line)
@@ -176,7 +176,10 @@ def read_agents_from_now(project, said):
                 with open(path, encoding="utf-8", newline="") as handle:
                     text = handle.read()
             gap = "" if not text or text.endswith("\n") else "\n"
+            mode = os.stat(path).st_mode if os.path.exists(path) else None
             project.replace(path, f"{text}{gap}@{AGENTS}\n")
+            if mode is not None:
+                os.chmod(path, mode)
     except (OSError, UnicodeError, store.SecretFound):
         return False
     return True
