@@ -10,7 +10,9 @@ import re
 from . import notes, redact
 
 BROKEN = re.compile(r"(?i)\b(?:fail(?:s|ed|ing|ure)?|broken?|broke|errors?|crash(?:es|ed|ing)?|bug|wrong|stuck|"
-                    r"(?:doesn'?t|does not|isn'?t|stopped|not) work(?:s|ing)?)\b")
+                    r"(?:doesn'?t|does not|isn'?t|stopped|not) work(?:s|ing)?|(?:blows?|blowing|blew|blown) up|"
+                    r"traceback|(?:unhandled|uncaught) exception|throw(?:s|ing) an? (?:\w+ )?(?:error|exception)|"
+                    r"won['’]?t (?:start|run|build|load|boot)|not (?:starting|building)|acting up|borked)\b")
 # Their content is never kept, not even redacted.
 SECRET_PATH = re.compile(r"(?i)(?:^|[\s/'\"=<])(?:\.env[\w.-]*|(?!(?:process|import\.meta)\.env)[\w-][\w.-]*\.env(?:\.[\w-]+)*|"
                          r"[\w.-]*\.(?:pem|key|p12|pfx|keystore)|id_(?:rsa|ed\w+)|\.npmrc|\.pypirc|\.netrc|\.pgpass|[\w.-]*(?:credential|secret)[\w.-]*)(?=$|[\s'\"/;|&)>])|\bprintenv\b")

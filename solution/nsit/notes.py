@@ -15,7 +15,7 @@ HISTORY = "## History"
 GENERIC = frozenset(
     "the a an and or of to in on at for with by we is are be use used using add not no our this that it as from do don "
     "does should must will can when what why how who code file files project change changes new now run make please "
-    "always never only decided decision rule".split())
+    "always never only decided decision rule i me my want like prefer".split())
 MAP_CAP = 3000
 TOPIC_WORDS = (
     "api", "auth", "billing", "branches", "build", "cache", "ci", "config", "database", "dates", "dependencies",

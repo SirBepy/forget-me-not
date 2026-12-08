@@ -15,6 +15,9 @@ SCOPE = re.compile(
 WISH = re.compile(r"(?i)\b(?:never|always|remember|prefer\w*|preference|from now on|don'?t|do not|should|must|"
                   r"i (?:want|like)|ends? in|no)\b")
 ORDER = re.compile(r"(?i)^(?:use|keep|write|name|put|avoid|i (?:always )?(?:use|keep(?! (?!(?:every|any|no|some)thing\b)\w+ing\b)|write))\b")
+# These also open questions and tasks, so they count only when the sentence opens with all the projects.
+MANNER = re.compile(r"(?i)^(?:answer|reply|respond|speak|talk|be)\b"
+                    r"(?!\s+(?:me\s+)?(?:what|how|why|which|whether|this|that|if)\b)")
 TAIL = re.compile(r"(?i)(?:\s*,?\s*\b(?:please|from now on|too|as well|also))+\W*$")
 ONE_ONLY = re.compile(r"(?i)(?<!not )\b(?:just|only) (?:in |for )?(?:this|the current) (?:one|project|repo)\b|(?<!not )\bonly here\b")
 # "Do that in all my projects": the preference is the sentence before.
@@ -48,7 +51,8 @@ def stated(said):
             used.add(index - 1)
         # "Remember that." counts; a question that happens to hold the word does not.
         pointed = any(capture.POINTER.match(s) and re.search(r"(?i)\bremember\b", s) for s in sentences)
-        wished = WISH.search(sentence) or WISH.search(rest) or ORDER.search(rest) or pointed
+        wished = WISH.search(sentence) or WISH.search(rest) or ORDER.search(rest) or pointed \
+            or (MANNER.search(rest) and SCOPE.match(LEAD.sub("", sentence)))
         if len(rest.split()) >= 2 and wished:
             kept.append(rest)
             taken |= used

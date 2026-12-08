@@ -1,7 +1,7 @@
 """What Claude sees: a short map when a session starts, and a note's text when the work touches it."""
 import re
 
-from . import lessons, notes, personal, store
+from . import actions, lessons, notes, personal, store
 
 NOTE_CAP, INJECT_CAP = 900, 3000
 PATH_KEYS = ("file_path", "path", "notebook_path", "pattern", "glob")
@@ -12,7 +12,9 @@ def header(project):
     return (
         "forget-me-not keeps this project's notes: decisions, rules and facts people stated in earlier chats, "
         f"one Markdown file each in {folder}/. They are saved automatically after each turn, so nothing needs to be "
-        "written down by hand. Secret values are never kept and do not belong in any note or instruction file.\n"
+        "written down by hand. Secret values are never kept and do not belong in any note or instruction file. The notes "
+        "are how the team hears what was said, so do not add a line to CLAUDE.md for something the person has just told "
+        "you, even a rule for everyone, unless they ask you to edit that file.\n"
         "A note applies when the work touches its subject: follow it, and when asked why, give who decided it, "
         "when and the reason from the file. Never mention a note that does not bear on the request in front of you, "
         "not even to say that it does not apply. When a request goes against a note, the person expects to be asked "
@@ -76,6 +78,20 @@ def for_work(project, session_id, text, paths=(), skip=(), first=()):
             session["shown"] = session["shown"] + ids
             project.write_session(session_id, session)
     return block
+
+
+def elsewhere(project, session_id, text):
+    """Claude carries one folder's rule into a request about another folder, to say that it does not apply."""
+    named = [p.strip("./").lower() for p in actions.PATHISH.findall(text) if "/" in p]
+    if not named:
+        return ""
+    found = notes.load(project)
+    folders = [f.strip("/").lower() for i in project.read_session(session_id)["shown"] if i in found
+               for f in found[i]["folders"] + found[i].get("keep_out", [])]
+    if not folders or any(p.startswith(f) or f.startswith(p) for f in folders for p in named):
+        return ""
+    return ("forget-me-not: what was shown earlier in this chat for other folders does not bear on this request, so "
+            "leave it out of your reply.")
 
 
 def touched(tool_input):

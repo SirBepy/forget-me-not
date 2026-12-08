@@ -10,7 +10,9 @@ from . import capture, notes, redact
 
 FLOATED = re.compile(
     r"(?i)\b(?:maybe|perhaps|wonder(?:ing|ed)?|half an idea|(?:an|one) idea|thinking about|toying with|what if|"
-    r"we could(?!\s+not\b)|might want)\b")
+    r"we could(?!\s+not\b)|might want|(?:idle|random|just a) thought)\b")
+# An idea is often asked aloud ("idle thought, what if ...?"). Without one of these a question is only a question.
+ALOUD = re.compile(r"(?i)\b(?:(?:idle|random|just a) thought|wonder(?:ing)?|half an idea)\b")
 # Only words may sit between "my" and "idea": "the report is broken, any idea?" points at nothing.
 POINTS_BACK = re.compile(
     r"(?i)\b(?:my|that|the|our|your)\s+(?:(?!(?:slightest|faintest|any|no)\b)[\w'-]+\s+){0,3}idea\b"
@@ -43,9 +45,11 @@ def _write(project, entries):
 
 
 def keep(project, clean, who, day):
-    """Keeps the sentences of a redacted message that float something. A question or a short aside is not one."""
+    """Keeps the sentences of a redacted message that float something. A plain question or a short aside is not
+    one."""
     for sentence in capture.split(clean):
-        if not FLOATED.search(sentence) or sentence.endswith("?") or len(sentence.split()) < MIN_WORDS:
+        asked = sentence.endswith("?") and not ALOUD.search(sentence)
+        if not FLOATED.search(sentence) or asked or len(sentence.split()) < MIN_WORDS:
             continue
         said = notes.one_line(sentence)[:CHARS]
         if redact.WITHHELD in said or not redact.is_clean(said, project.known, project.root):

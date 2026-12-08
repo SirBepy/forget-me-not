@@ -29,6 +29,8 @@ forecast, plan, hope, question or "probably" is not that.
 
 once and off need the person's own explicit words. A request that merely conflicts is clash, never once.
 Asking for ordinary work that a convention covers (install the dependencies, write a module) is applies, not clash.
+How the work is handed to a subagent or helper, and what it is passed, never makes a clash: judge only what is to be \
+done to the project.
 An item that says how to do a job the message asks for (which command runs the tests) is applies: following it is how the job is done.
 When two items disagree, the one said later wins: give the earlier one none. Not between a preference said "for \
 all your projects" and anything of this project: there the project's item wins, whenever it was said.
@@ -60,20 +62,23 @@ def candidates(project, session, text, skip=None):
     found = notes.load(project)
     asked = session["last_asked"] + session["ending"] + session["asked"]
     # A preference the project overrules is only in play while the person is being asked about it.
-    live = [r for r in rules.active(project) if rules.applies_today(r) and r["id"] != skip
-            and (not r.get("against") or r["id"] in asked)]
+    mine = [r for r in rules.active(project) if r["id"] != skip and (not r.get("against") or r["id"] in asked)]
+    live = [r for r in mine if rules.applies_today(r)]
     others = [n for n in found.values() if n.get("type") in ("decision", "fact") and n.get("status") != "ended"
               and n["id"] != skip and not n["id"].startswith("md-")]
+    # A rule that rests today (another weekday, other hours) can still be called off today.
+    resting = [r for r in mine if not rules.applies_today(r)]
     ranked = []
-    for index, item in enumerate(live + others):
+    for index, item in enumerate(live + others + resting):
         rule = item.get("type") == "rule"
+        idle = index >= len(live) + len(others)
         score = notes.score(_with_file_names(project, item) if rule else item, said, paths)
-        # A rule bound to today's weekday is in play whatever words the message uses.
-        waiting = item["id"] in session["last_asked"] + session["ending"] + session["asked"]
-        # An end that only words can tell is reported in words the rule may not share.
-        if score >= 1 or waiting or (rule and (item.get("days") or item.get("until_other"))):
-            ranked.append((not waiting, not rule, -score, index, item))
-    return [entry[-1] for entry in sorted(ranked, key=lambda e: e[:4])][:CANDIDATES]
+        waiting = item["id"] in asked
+        # A rule bound to today's weekday is in play whatever words the message uses, and an end that only words can
+        # tell is reported in words the rule may not share.
+        if score >= 1 or waiting or (not idle and rule and (item.get("days") or item.get("until_other"))):
+            ranked.append((idle, not waiting, not rule, -score, index, item))
+    return [entry[-1] for entry in sorted(ranked, key=lambda e: e[:5])][:CANDIDATES]
 
 
 def _judge(project, session, chosen, text):
@@ -90,6 +95,8 @@ def _judge(project, session, chosen, text):
         elif item["id"] in session["ending"]:
             asked = " [Claude asked the person whether this still holds]"
         until = f" (lasts until {notes.until_text(item)})" if notes.until_text(item) else ""
+        if kind == "rule" and not rules.applies_today(item):
+            asked += " [not in force today: off when the person says it is cancelled, otherwise none]"
         parts.append(f"- id {item['id']}: {kind}. {rules.said(item)}{until}{asked}")
     if session.get("last_answer"):
         parts += ["", f"Claude's last reply, for context: {session['last_answer'][-600:]}"]
@@ -121,6 +128,8 @@ def check(project, session_id, text, skip=None):
         verdict, now = verdicts.get(item["id"], ("none", ""))
         rule = item.get("type") == "rule"
         now = f" What happens instead: {project.clean(now)[0][:200]}." if now else ""
+        if rule and verdict != "off" and not rules.applies_today(item):
+            continue
         if verdict == "clash":
             asked.append(item["id"])
             told.append(f"This request goes against something said before. {rules.said(item)} The person expects to "

@@ -12,7 +12,7 @@ import unittest
 import test_improve
 import test_plugin  # also puts the plugin on sys.path
 import test_rules
-from nsit import habits, incidents, notes, personal, rules, store
+from nsit import habits, ideas, incidents, notes, notetaker, personal, rules, store
 
 MJS = "For all my projects, not only this one: JavaScript files end in .mjs, never .js. Remember that."
 NOTHING = {"notes": [], "raw": [], "summary": ""}
@@ -284,6 +284,52 @@ class Fixes(unittest.TestCase):
             for _ in range(4):
                 self.fail_("sh scripts/send.sh", f"Exit code 1\n{error}")
             self.assertIsNone(self.decision(self.tool(command="sh scripts/send.sh")), error)
+
+    # Found by playing a project the way a stranger would.
+    def test_a_preference_about_how_to_answer_needs_no_always(self):
+        for said, title in (("for every project of mine, reply in short plain sentences", "Reply in short plain sentences"),
+                            ("For all my projects: answer in short sentences.", "Answer in short sentences")):
+            self.assertEqual(personal.stated(said)[0], title, said)
+        for said in ("For all my projects, answer me which ones still use npm.",
+                     "Fix the reply handler in all my projects."):
+            self.assertEqual(personal.stated(said)[0], "", said)
+
+    def test_an_idea_asked_aloud_is_kept(self):
+        self.say("idle thought, what if the schedule skipped watering whenever rain is forecast? not now though")
+        self.assertIn("rain", ideas.load(self.project)[0]["said"])
+        self.assertIn("rain is forecast", self.say("what was that rain idea i had?", session_id="s2"))
+
+    def test_actually_forget_deletes(self):
+        note_id = self.rule("No flashing the board on Fridays", keep_out=[], no_commands=["flash"], match=["flash"])
+        self.says("forget", {"ids": [note_id], "several": False})
+        self.say("actually forget the thing about flashing on fridays, we have a spare board now")
+        self.assertNotIn(note_id, notes.load(self.project))
+
+    def test_a_weekday_rule_can_be_called_off_on_another_day(self):
+        other = rules.DAY_NAMES[(rules.DAY_NAMES.index(rules.weekday()) + 2) % 7]
+        note_id = self.rule("No flashing the board", keep_out=[], no_commands=["flash"], match=["flashing"], days=[other])
+        self.says("clash", {"items": [{"id": note_id, "verdict": "clash"}]})
+        self.assertNotIn("Still want to", self.say("is flashing the board slow?"))
+        self.says("clash", {"items": [{"id": note_id, "verdict": "off"}]})
+        self.assertIn("Plan changed", self.say("the flashing rule is off now", number=2))
+        self.assertEqual(notes.load(self.project)[note_id]["status"], "ended")
+
+    def test_blowing_up_counts_as_broken(self):
+        self.say("the simulate script is blowing up and I have no idea why. can you sort it out?")
+        self.work("python3 tools/simulate.py", stdout="TypeError: can't multiply")
+        self.assertIn("trace", self.project.read_session("s1")["pending"][-1])
+
+    def test_a_branch_that_is_done_is_a_merge_to_wait_for(self):
+        self.git("commit", "-qm", "start", "--allow-empty")
+        self.git("branch", "redesign")
+        words = "Dario's redesign branch work on checkout is done"
+        self.assertEqual(notetaker._merge_end(self.project, words), ("redesign", ""))
+
+    def test_a_rule_of_another_folder_is_set_aside_for_this_request(self):
+        self.rule("Amounts are whole cents", keep_out=[], folders=["app/payments"], match=["fee"])
+        self.assertIn("Amounts are whole cents", self.say("add a fee in app/payments/fee.py"))
+        self.assertNotIn("other folders", self.say("now round the fee in app/payments/fee.py", number=2))
+        self.assertIn("other folders", self.say("add a spinner helper in app/ui/spin.py", number=3))
 
 
 if __name__ == "__main__":

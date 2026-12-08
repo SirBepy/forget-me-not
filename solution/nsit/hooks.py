@@ -239,6 +239,8 @@ def prompt(data):
     except Exception as error:  # the notes must still be shown
         project.log(f"habits failed: {type(error).__name__} {error}")
     shown = recall.for_work(project, session_id, clean, skip=ids, first=first)
+    if not told and not shown:
+        shown = recall.elsewhere(project, session_id, clean)
     if added:
         told = (told + "\n\n" if told else "") + ("forget-me-not: added `@AGENTS.md` to CLAUDE.md, so AGENTS.md is "
                                                    "read from now on. Say so, and follow it in this chat too.")
