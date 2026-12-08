@@ -152,6 +152,19 @@ class Fixes(unittest.TestCase):
         call = self.tool("Write", file_path=str(self.mine()[0]), content="gone")
         self.assertEqual(self.decision(call), "ask")
 
+    def test_a_bare_choice_after_the_scope_is_a_preference(self):
+        for said, title in (("For all my projects: tabs, not spaces", "Tabs, not spaces"),
+                            ("For all my projects: single quotes, not double quotes.",
+                             "Single quotes, not double quotes")):
+            self.assertEqual(personal.stated(said)[0], title, said)
+        for said in ("For all my projects: update deps, not tooling.",
+                     "For all my projects: still failing, not flaky.",
+                     "For all my projects: review PRs, not issues.",
+                     "For all my projects: the readme is stale, not the changelog.",
+                     "For all my projects, tabs not spaces?",
+                     "Count the files in all my projects: tabs, not spaces."):
+            self.assertEqual(personal.stated(said)[0], "", said)
+
     def test_the_words_kept_are_the_preference_and_not_the_task_beside_it(self):
         for said, title in (("Fix the tests. Use pnpm in all my projects.", "Use pnpm"),
                             ("Never use default exports. Do that in all my projects.", "Never use default exports"),

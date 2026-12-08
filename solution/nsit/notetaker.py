@@ -5,7 +5,7 @@ import datetime
 import re
 import time
 
-from . import (claudemd, commits, ends, ideas, incidents, lessons, model, notes, redact, rules, store, tidy,
+from . import (capture, claudemd, commits, ends, ideas, incidents, lessons, model, notes, redact, rules, store, tidy,
                upkeep)
 
 CLAIM_SECONDS = 150
@@ -34,7 +34,8 @@ For each note:
 - title: one line stating the choice itself, naming what is chosen and what is rejected ("Use pnpm, not npm")
 - what: one or two plain sentences
 - why: the reason as the person gave it, keeping odd details such as place and system names; empty if none given
-- who: the person named as having decided it, with their team if said; otherwise the speaker
+- who: the person named as having decided it, or whose word it rests on ("Dana says the limit can go up" gives Dana), \
+with their team if said; otherwise the speaker
 - when: the day it was decided as YYYY-MM-DD, working out "yesterday" or "last week" from today's date
 - type: decision, rule (an order for later work) or fact
 - topics: 1 to 3, reusing the project's topic list; add a new short one only if none fits
@@ -242,6 +243,14 @@ def _checks(project, note, item, old):
     note["history"] = old.get("history", [])
 
 
+def _who(clean, speaker):
+    """The note-taker tends to credit the speaker even when the reason names somebody else."""
+    who = clean["who"] or speaker
+    if who in (speaker, speaker.split()[0]):
+        return capture.rests_on(clean["why"], clean["quote"]) or who
+    return who
+
+
 def apply(project, answer, turns, today):
     """Writes the model's notes. Every field is redacted: the model's output is not trusted either."""
     existing = notes.load(project)
@@ -267,7 +276,7 @@ def apply(project, answer, turns, today):
             note_id = None
         old = existing.get(note_id) or {}
         note = dict(clean, type=item.get("type") if item.get("type") in ("decision", "rule", "fact") else "decision",
-                    status="noted", who=clean["who"] or speaker, when=_day(item.get("when"), said_on),
+                    status="noted", who=_who(clean, speaker), when=_day(item.get("when"), said_on),
                     said_by=speaker, said_on=said_on,
                     links=[link for link in clean["links"] if link in existing and link != note_id])
         _checks(project, note, item, old)
@@ -379,6 +388,8 @@ def file_turns(project, batch, timeout):
                     # The person had these words forgotten while the model was reading them.
                     answer, written = None, []
                 else:
+                    # Where the words were said: after a checkout, no pointer may claim them for this branch.
+                    project.said_on_branch = {t["branch"] for t in turns if "branch" in t} or None
                     written = apply(project, answer, turns, today)
             # A branch or path is looked at while it is still there, so its end can be proven later.
             for rule in rules.active(project):

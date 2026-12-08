@@ -265,6 +265,18 @@ class Improve(unittest.TestCase):
                                   store.today())
         return notes.load(self.project)[written[0]]
 
+    def test_a_rule_is_credited_to_the_person_named_as_its_source(self):
+        speaker = self.project.speaker()
+        for why, who in (("Dmitri says the new valves are fine up to 30 minutes.", "Dmitri"),
+                         ("Dmitri from the hardware side said the valves cope.", "Dmitri"),
+                         ("Dmitri says it is fine, but we keep the old cap.", speaker),
+                         ("Docker says the image is too big.", speaker),
+                         ("Despite what Dmitri said, keep 20.", speaker),
+                         ("Dmitri says 60 is fine. But we keep 20.", speaker),
+                         ("The bed was flooded once.", speaker)):
+            self.assertEqual(self.filed(who=speaker, why=why)["who"], who, why)
+        self.assertEqual(self.filed(who="Ana", why="Dmitri says so.")["who"], "Ana")
+
     def test_an_end_that_is_a_merge_becomes_one_code_can_prove(self):
         self.git("commit", "-qm", "start", "--allow-empty")
         self.git("branch", "feature/new-cart")

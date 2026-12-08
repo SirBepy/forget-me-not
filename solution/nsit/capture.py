@@ -19,6 +19,28 @@ NAMED = re.compile(
     r"\b([A-Z][a-z]+)(?:\s+(?:from|on|of|in)\s+(?:the\s+)?[\w-]+(?:\s+team)?|\s+\([^)]{1,30}\))?\s+"
     r"(?:decided|said|says|settled|made the call|wants|asked|agreed|ruled)\b")
 NOT_NAMES = frozenset("I We You They He She It The This That Someone Everyone Nobody Team Claude Also And But So".split())
+# "Dmitri says the new valves are fine, so 30 is the cap": the rule rests on their word. Verbs of stating only, and
+# not in a sentence that goes against them.
+RESTS = re.compile(
+    r"\b([A-Z][a-z]+)(?:\s+(?:from|on|of|in)\s+(?:the\s+)?[\w-]+(?:\s+(?:team|side))?|\s+\([^)]{1,30}\))?\s+"
+    r"(?:decided|said|says|ruled|made the call)\b")
+AGAINST = re.compile(r"(?i)\b(?:but|though|although|however|wrong|despite|ignore|unlike|instead)\b")
+# Things that "say" something without being anybody.
+NOT_PEOPLE = NOT_NAMES | frozenset(
+    "As Which What Who Everything Nothing Code Docs Doc Readme Spec Error Log Output Test Tests Linter Compiler "
+    "Docker Git Github Npm Pip Node Python Windows Linux Previously Having Everybody Anybody Management Jenkins "
+    "Slack Jira Policy Someone Somebody".split())
+
+
+def rests_on(*texts):
+    """The person named as the source in any of these, or ""."""
+    if any(AGAINST.search(text or "") for text in texts):
+        return ""
+    for text in texts:
+        found = RESTS.search(text or "")
+        if found and found.group(1) not in NOT_PEOPLE:
+            return found.group(1)
+    return ""
 
 
 # "Save that so you don't repeat it" points at something else and states nothing itself.

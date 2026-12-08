@@ -22,6 +22,13 @@ MANNER = re.compile(r"(?i)^(?:answer|reply|respond|speak|talk|be)(?:\s+(?:to\s+)
                     r"plain|plainly|simple|simply|direct|directly|blunt|honest|formal|casual|polite|politely|sentences?|"
                     r"words?|lines?|bullets?|points?|language|thanks|english|german|croatian|french|spanish|italian|"
                     r"portuguese|dutch))+[.!]*$")
+# "For all my projects: tabs, not spaces": a bare choice with no verb. Only straight after the scope and a colon, at
+# most two words a side, and never one that opens like a task.
+CHOICE = re.compile(
+    r"(?i)^(?!(?:add|audit|build|bump|change|check|clean|close|commit|count|create|delete|deploy|find|fix|install|"
+    r"list|make|merge|move|open|pull|push|read|remove|rename|review|run|search|send|set|show|sync|tell|test|update|"
+    r"upgrade)\b)(?!.*\b(?:is|are|was|were|it'?s|still|\w+(?:ing|ed))\b)[\w.'+#-]+(?: [\w.'+#-]+)?, not "
+    r"[\w.'+#-]+(?: [\w.'+#-]+)?$")
 TAIL = re.compile(r"(?i)(?:\s*,?\s*\b(?:please|from now on|too|as well|also))+\W*$")
 ONE_ONLY = re.compile(r"(?i)(?<!not )\b(?:just|only) (?:in |for )?(?:this|the current) (?:one|project|repo)\b|(?<!not )\bonly here\b")
 # "Do that in all my projects": the preference is the sentence before.
@@ -55,7 +62,11 @@ def stated(said):
             used.add(index - 1)
         # "Remember that." counts; a question that happens to hold the word does not.
         pointed = any(capture.POINTER.match(s) and re.search(r"(?i)\bremember\b", s) for s in sentences)
-        wished = WISH.search(sentence) or WISH.search(rest) or ORDER.search(rest) or MANNER.search(rest) or pointed
+        opening = LEAD.sub("", sentence)
+        scope = SCOPE.match(opening)
+        headed = scope and opening[scope.end():].lstrip().startswith(":") and CHOICE.match(rest)
+        wished = headed or WISH.search(sentence) or WISH.search(rest) or ORDER.search(rest) or MANNER.search(rest) \
+            or pointed
         if len(rest.split()) >= 2 and wished:
             kept.append(rest)
             taken |= used
