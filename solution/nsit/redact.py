@@ -87,7 +87,9 @@ NOT_A_PASSPHRASE = frozenset(
 NAMES = re.compile(
     r"(?i)^(?:v?\d+(?:\.\d+)+.*|utf-?\d+|sha-?\d+|md5|oauth2?|base(?:32|64)|ed25519|rsa-?\d+|aes-?\d+(?:-\w+)?|http[23]|"
     r"ipv[46]|x86(?:_64)?|amd64|arm64|es20\d\d|python\d|node\d+|log4j|k8s|s3|ec2|e2e|i18n|a11y|h26[45]|"
-    r"iso-?\d{3,}|ipv\d|win(?:32|64)|int(?:8|16|32|64)|uint(?:8|16|32|64)|float(?:32|64))$")
+    r"iso-?\d{3,}|ipv\d|win(?:32|64)|int(?:8|16|32|64)|uint(?:8|16|32|64)|float(?:32|64)|"
+    # "key" then "camelCase" in a list of search words is a naming style, not a key's value.
+    r"(?:lower|upper)?camelcase|pascalcase)$")
 # Words joined by hyphens. Cleared only where it is written as a note's name: [[x]] or x.md.
 SLUG = re.compile(r"^(?:[a-z]+\d{0,2}|\d{1,4}|e2e|k8s)(?:-(?:[a-z]+\d{0,2}|\d{1,4}|e2e|k8s))+$")
 TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_+=!@#$%^&-]{4,}[A-Za-z0-9=!@#$%^&]")
@@ -354,7 +356,10 @@ def _file_values(path):
     if not os.path.isfile(path):
         return []
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        # A byte order mark left on the first line hides its name; PowerShell 5's `>` writes UTF-16.
+        with open(path, "rb") as handle:
+            wide = handle.read(2) in (b"\xff\xfe", b"\xfe\xff")
+        with open(path, encoding="utf-16" if wide else "utf-8-sig", errors="replace") as handle:
             lines = handle.read(200_000).splitlines()
     except OSError:
         return []
@@ -368,7 +373,7 @@ def _file_values(path):
         key, eq, value = line.partition("=")
         if eq and re.match(r"^(?:export\s+)?[A-Za-z_][\w.:/@-]*\s*$", key):
             value = value.strip()
-            if value[:1] in "\"'":
+            if value.startswith(('"', "'")):
                 value = value[1:].split(value[0])[0]
             else:
                 value = value.split(" #")[0].strip()

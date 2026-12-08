@@ -229,9 +229,10 @@ class Project(unittest.TestCase):
     def test_npmrc_tokens_are_known(self):
         token = "-".join(("550e8400", "e29b", "41d4", "a716", "446655440000"))
         (pathlib.Path(self.root) / ".npmrc").write_text(f"//registry.local/:_authToken={token}\n")
-        self.assertIn(token, redact.known_values(self.root))
+        # assertTrue/False: a failing assertIn would print the list, which holds this machine's own tokens.
+        self.assertTrue(token in redact.known_values(self.root))
         (pathlib.Path(self.root) / "secrets.py").write_text("result = response\n")
-        self.assertNotIn("response", redact.known_values(self.root))
+        self.assertFalse("response" in redact.known_values(self.root))
 
     def test_state_is_git_ignored(self):
         self.hook("prompt", prompt_id="p1", prompt="We use pnpm from now on.")

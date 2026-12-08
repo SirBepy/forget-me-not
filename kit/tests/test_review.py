@@ -90,10 +90,24 @@ class Review(unittest.TestCase):
         self.file(".env.example", "DB_CONNECTION=sqlite\nSESSION_DRIVER=database\nSMTP_PASSWORD=correcthorse\n")
         os.mkfifo(os.path.join(self.root, ".env.local"))
         known = redact.known_values(self.root)
-        self.assertNotIn("database", known)
-        self.assertIn("correcthorse", known)
+        self.assertFalse("database" in known)
+        self.assertTrue("correcthorse" in known)
         self.file(".env", "ROOTPW=zebracat\nSIGNING=zebracrossing\n")
-        self.assertLessEqual({"zebracat", "zebracrossing"}, set(redact.known_values(self.root)))
+        self.assertTrue({"zebracat", "zebracrossing"} <= set(redact.known_values(self.root)))
+
+    def test_the_first_line_of_a_file_with_a_byte_order_mark_is_guarded(self):
+        # Windows editors write the UTF-8 mark; PowerShell 5's `>` writes UTF-16.
+        pathlib.Path(self.root, ".env").write_bytes("DB_PASSWORD=correcthorse\n".encode("utf-8-sig"))
+        pathlib.Path(self.root, "prod.env").write_bytes("DB_PASSWORD=zebracrossing\r\n".encode("utf-16"))
+        known = redact.known_values(self.root)
+        self.assertTrue("correcthorse" in known)
+        self.assertTrue("zebracrossing" in known)
+
+    def test_a_setting_left_empty_does_not_stop_the_plugin(self):
+        # `NAME=` is how an ordinary .env.example looks; reading it must not take every hook down.
+        self.file(".env.example", "STOCK_REGION=\nAPI_KEY=\nexport TOKEN= \nDB_PASSWORD=\"correcthorse\"\n")
+        # assertTrue: a failing assertIn would print the list, which holds this machine's own tokens.
+        self.assertTrue("correcthorse" in redact.known_values(self.root))
 
     def test_every_env_and_package_login_file_is_left_out(self):
         for what in ("cat prod.env", "config/local.env", "/home/x/.pypirc", "cat .env.local", "app.env.production"):
