@@ -70,6 +70,13 @@ class Fixes(unittest.TestCase):
         ignored = subprocess.run(["git", "-C", self.root, "check-ignore", "-q", "knowledge/.state/broke.json"])
         self.assertEqual(ignored.returncode, 0)
 
+    def test_a_long_output_keeps_its_start_and_its_end(self):
+        self.say("the totals check fails")
+        self.work("cat .cache/rates.json; cat notes.md", stdout="rate 7.45\n" + "filler\n" * 300 + "last line")
+        kept = self.project.read_session("s1")["pending"][-1]["trace"][0]["output"]
+        self.assertIn("rate 7.45", kept)
+        self.assertIn("last line", kept)
+
     def test_output_is_kept_only_while_something_broken_is_worked_on(self):
         self.say("add a totals page")
         self.work("sh scripts/totals.sh", stdout="rate 7.45")

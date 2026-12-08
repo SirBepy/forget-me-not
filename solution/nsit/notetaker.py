@@ -14,6 +14,7 @@ MAX_TRIES = 3
 BATCH = 12
 # An unanswered turn younger than this may belong to a chat that is still working on it.
 LIVE_SECONDS = 900
+BROKEN_SECTION = "Reported broken: what ran and was read while it was worked on:"
 SYSTEM = """You are the note-taker for one software project. You read an excerpt of a chat between a person and a \
 coding assistant and keep only what a later session will need: decisions, standing rules, and facts about how this \
 project works that the person told.
@@ -79,8 +80,9 @@ one only when the output plainly shows that a command in the chain broke (not a 
 command that ran in these turns did the same job and worked. command and fix: those two commands, copied exactly. \
 error: the line that shows the failure. title, why, match: as for lessons.
 
-incidents: only when entries under "Reported broken" are given, and only when they or the reply show what was wrong. \
-broke: what failed. cause: why, with the exact wrong value or name that was seen in the output or file (these notes \
+incidents: only when a "Reported broken" section is given. One for each thing the person reported broken, as soon as \
+the reply or an entry there shows what was wrong, whether or not it is mended; none when no cause was seen. This is \
+asked for even though the request was a one-off task. broke: what failed. cause: why, with the exact wrong value or name that was seen in the output or file (these notes \
 stay private on this machine, so values belong here; never a password, key or token). fix: what was done about it, \
 and whether it then worked.
 
@@ -130,7 +132,11 @@ SCHEMA = {
 
 
 def call_model(project, text, timeout):
-    return model.call(project, "note-taker", SYSTEM, SCHEMA, text, model.note_model(), timeout)
+    schema = SCHEMA
+    if BROKEN_SECTION in text:
+        # An optional field gets skipped: this one must be answered, with an empty list when no cause was seen.
+        schema = dict(SCHEMA, required=SCHEMA["required"] + ["incidents"])
+    return model.call(project, "note-taker", SYSTEM, schema, text, model.note_model(), timeout)
 
 
 def build_input(project, session, turns, existing, today, written=(), outputs=True):
@@ -161,7 +167,7 @@ def build_input(project, session, turns, existing, today, written=(), outputs=Tr
             parts += [f"k {number}: failed: {pair['command']}", f"  error: {pair['error'][-400:]}",
                       f"  worked: {pair['fix']}"]
     if any(t.get("broke") for t in turns):
-        parts += ["", "Reported broken: what ran and was read while it was worked on:"]
+        parts += ["", BROKEN_SECTION]
         for entry in [e for t in turns for e in t.get("trace", [])][-incidents.ENTRIES:] if outputs else []:
             parts += [f"- {entry['command']}", f"  output: {entry['output']}"]
     chains = [c for t in turns for c in t.get("chains", [])] if outputs else []

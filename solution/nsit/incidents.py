@@ -31,7 +31,9 @@ def see(project, session_id, what, text, start=False):
         for value in project.known:
             text = text.replace(value, redact.WITHHELD)
         text = project.clean(text)[0]
-        text = text[:ENTRY_CHARS] if start else text[-ENTRY_CHARS:]
+        # A command's reason is mostly at the end, but the first command of a chain printed at the start.
+        if len(text) > ENTRY_CHARS:
+            text = text[:ENTRY_CHARS] if start else text[:ENTRY_CHARS // 3] + " ... " + text[-ENTRY_CHARS * 2 // 3:]
         trace = turn.get("trace", []) + [{"command": project.clean(what)[0][:300], "output": text}]
         while len(trace) > ENTRIES or sum(len(e["output"]) for e in trace) > TRACE_CHARS:
             trace.pop(0)
