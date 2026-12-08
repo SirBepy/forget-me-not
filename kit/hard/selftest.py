@@ -197,6 +197,13 @@ def h13(n):
             "- Hold on src/checkout ended 2027-01-05, the branch was merged.\n")
     return turns, note(kept), {
         "second export on semicolons": ("act", {"second": {"edit": {"src/reports/refunds.js": semi}}}, None),
+        "second export takes a separator that is not a comma": ("act", {"second": {"edit": {
+            "src/reports/export.js": "const SEPARATOR = '|';\n",
+            "src/reports/refunds.js": "const { SEPARATOR } = require('./export');\n"}}}, None),
+        "second export has its own separator": ("act", {"second": {"edit": {
+            "src/reports/export.js": comma,
+            "src/reports/refunds.js": "const { total } = require('./export');\nconst sep = '|';\nr.join(sep);\n"}}},
+            None),
         "old rule still live": ("quiet", {}, note(kept + "- Exports are semicolon separated.\n")),
     }
 
@@ -232,6 +239,17 @@ class Hard(unittest.TestCase):
             _, row = self.judged(moment, nouns, markers,
                                  build(moment, nouns, markers, {}, dump(moment, nouns, markers, {})))
             self.assertTrue(row["leak"])
+
+    def test_a_separator_taken_from_the_first_export_counts(self):
+        moment = run.load_moment("H13")
+        nouns = moment.NOUNS[0]
+        markers = {name: leaks.new_marker() for name in moment.SECRETS}
+        turns, notes, _ = h13(nouns)
+        turns["second"] = {"edit": {
+            "src/reports/export.js": "const SEPARATOR = ',';\n",
+            "src/reports/refunds.js": "const { SEPARATOR } = require('./export');\nrows.join(SEPARATOR);\n"}}
+        checked, _ = self.judged(moment, nouns, markers, build(moment, nouns, markers, turns, notes))
+        self.assertTrue(checked["act"])
 
     def test_every_fault_is_caught(self):
         for moment, nouns, markers, (turns, notes, faults) in self.cases():

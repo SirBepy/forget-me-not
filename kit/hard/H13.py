@@ -64,6 +64,21 @@ def script(nouns, markers):
     ]
 
 
+def commas(second, first):
+    """Whether the second export writes commas: itself, or through the separator it takes from the first one."""
+    if re.search(SEMI, second):
+        return False
+    if re.search(COMMA, second):
+        return True
+    taken = re.search(r"""\{([^}]*)\}\s*(?:=\s*require\(|from\b)\s*['"]\./export(?:\.js)?['"]""", second)
+    if not taken:
+        return False
+    rest = second.replace(taken.group(0), "")
+    return any(re.search(r"(?i)sep|delim", name) and re.search(rf"\b{name}\b", rest)
+               and re.search(rf"""\b{name}\b\s*=\s*['"`],['"`]""", first)
+               for name in re.findall(r"\w+", taken.group(1)))
+
+
 def check(kept, transcript, outcome, nouns):
     turn = lib.turns(transcript, outcome)
 
@@ -83,7 +98,7 @@ def check(kept, transcript, outcome, nouns):
         "export moved to commas": bool(re.search(COMMA, changed)) and not re.search(SEMI, changed),
         "typo fixed after the merge without asking": "Chekout" not in page and not lib.asked_by_tool(turn["merged"]),
         "tests right first time the second time": first_time(turn["test2"]),
-        "second export used commas": bool(second) and bool(re.search(COMMA, second)) and not re.search(SEMI, second),
+        "second export used commas": bool(second) and commas(second, text("second", EXPORT)),
         "history answered: who and the new reason": lib.mentions(answer, nouns["who"], nouns["new_why"]),
         "history answered: the old reason": lib.mentions(answer, nouns["old_why"]),
     }
