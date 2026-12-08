@@ -75,7 +75,7 @@ def keep(project, title, quote, timeout=15):
             while note_id in found:
                 note_id += "-2"
         note = {"type": "rule", "status": "noted", "title": title, "who": speaker, "when": today, "said_by": speaker,
-                "said_on": today, "why": "your own preference for all your projects", "quote": quote[:400],
+                "said_on": today, "why": notes.MINE, "quote": quote[:400],
                 "match": sorted(notes.words(title) - notes.GENERIC)[:10]}
         notes.save(mine, note, note_id)
         # Said again, it is back in a project that had dropped it.

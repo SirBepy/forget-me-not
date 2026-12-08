@@ -102,6 +102,15 @@ class Fixes(unittest.TestCase):
         self.assertIn("JavaScript files end in .mjs, never .js", told)
         self.assertIn("standing orders", told)
 
+    def test_a_preference_file_says_it_covers_every_project(self):
+        self.checks()
+        self.say(MJS)
+        self.assertIn("**Applies to:** all your projects", self.mine()[0].read_text())
+
+    def test_a_folder_is_not_named_twice_as_where_a_note_applies(self):
+        text = notes.render({"title": "Firmware is generated", "folders": ["firmware/"], "topics": ["firmware", "build"]})
+        self.assertIn("**Applies to:** firmware/, build\n", text)
+
     def test_a_task_that_mentions_my_projects_is_not_a_preference(self):
         self.say("Check for outdated packages in all my projects.")
         self.say("Which of my projects should I never touch?", number=2)

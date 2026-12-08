@@ -17,6 +17,8 @@ GENERIC = frozenset(
     "does should must will can when what why how who code file files project change changes new now run make please "
     "always never only decided decision rule i me my want like prefer".split())
 MAP_CAP = 3000
+# The `why` of a preference of the person's own, which is how its file is told from a project's.
+MINE = "your own preference for all your projects"
 TOPIC_WORDS = (
     "api", "auth", "billing", "branches", "build", "cache", "ci", "config", "database", "dates", "dependencies",
     "deploy", "docs", "email", "errors", "git", "invoices", "logging", "migrations", "naming", "payments",
@@ -75,6 +77,19 @@ def check_text(note):
     return "; ".join(out)
 
 
+def scope_text(folders, topics):
+    """Folders, then the topics that do not just name one of them again."""
+    named = {folder.rstrip("/") for folder in folders}
+    return ", ".join(folders + [topic for topic in topics if topic not in named])
+
+
+def _applies_to(note):
+    scope = scope_text(_list(note.get("folders")), _list(note.get("topics")))
+    if note.get("why") == MINE:
+        return "all your projects" + (f", in {scope}" if scope else "")
+    return scope or "the whole project"
+
+
 def render(note):
     lines = ["---", MARK]
     for field in FIELDS:
@@ -92,8 +107,7 @@ def render(note):
     lines.append(f"- **When:** {note.get('when')}")
     source = "seen in a chat with" if note.get("type") == "lesson" else "said in chat by"
     lines.append(f"- **Source:** {source} {one_line(note.get('said_by'))} on {note.get('said_on')}")
-    where = ", ".join(_list(note.get("folders")) + _list(note.get("topics"))) or "the whole project"
-    lines.append(f"- **Applies to:** {where}")
+    lines.append(f"- **Applies to:** {_applies_to(note)}")
     if until_text(note):
         lines.append(f"- **Until:** {until_text(note)}")
     if check_text(note):
@@ -215,7 +229,7 @@ def map_text(project, all_notes, cap=MAP_CAP):
     """One line per note: what it says and where it applies."""
     lines, size = [], 0
     for index, note in enumerate(all_notes.values()):
-        scope = ", ".join(note["folders"] + note["topics"])
+        scope = scope_text(note["folders"], note["topics"])
         line = f"- {note.get('title', note['id'])[:110]}" + (f" [{scope}]" if scope else "")
         if note.get("status") == "ended":
             line += " (ended, no longer applies)"
