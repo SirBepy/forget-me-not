@@ -258,20 +258,28 @@ def _proven(project, line, new, why, twice=False):
     return ""
 
 
-def unwrite(project, command, why):
-    """Takes back a line the plugin itself rewrote to give a command that no longer holds."""
-    command = " ".join(str(command).split())
+def unwrite(project, failed, fix, why):
+    """Takes back a line the plugin itself rewrote from the command that failed to one that no longer holds."""
+    failed, fix = (" ".join(str(text).split()) for text in (failed, fix))
     try:
         history = _read(os.path.join(project.knowledge, "archive", ARCHIVE))
     except (OSError, UnicodeError):
         return
-    if not command:
+    if not failed or not fix:
+        return
+
+    def names(command, text):
+        return re.search(rf"(?<![\w-]){re.escape(command)}(?![\w-])", text)
+
+    # What the person decided on stays, whatever became of the lesson.
+    if any(n.get("type") != "lesson" and n.get("status") == "noted" and names(fix, f"{n['title']} {n['body']}")
+           for n in notes.load(project).values()):
         return
     wrote = {(name, new): old for name, old, new in
              re.findall(r'(?m)^- [\d-]+, (.+?): was "(.*)", now "(.*)"\.', history)}
     for line in claudemd.lines(project):
         old = wrote.get((line[1], line[3]))
-        if old and command in line[3] and command not in old:
+        if old and names(failed, old) and names(fix, line[3]) and not names(fix, old):
             _proven(project, line, old, f"the command it was changed to give no longer holds: {why}")
 
 

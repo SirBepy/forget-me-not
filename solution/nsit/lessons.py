@@ -65,17 +65,40 @@ def _pieces(command):
 def _statuses(command, output):
     """(command, exit code, what it printed) for each part of a chain that echoes its own `$?` right after it."""
     parts, found, at = actions.chain(command), [], 0
-    for (ran, _, before, after), (echo, _, _, _) in zip(parts, parts[1:]):
-        text = " ".join(echo[1:])
-        # After a pipe or && the number is not this command's alone.
-        if echo[:1] != ["echo"] or text.count("$?") != 1 or before not in ("", ";") or after != ";":
+    echoes = [(i, " ".join(p[0][1:])) for i, p in enumerate(parts) if p[0][:1] == ["echo"] and "$?" in " ".join(p[0])]
+    for nth, (index, text) in enumerate(echoes):
+        if index == 0 or text.count("$?") != 1:
+            continue
+        ran, _, before, after = parts[index - 1]
+        # After a pipe or && the number is not this command's alone, and `!` turns it round.
+        if before not in ("", ";") or after != ";" or ran[:1] in ([], ["!"]):
             continue
         head, tail = text.split("$?")
-        hit = re.compile(rf"(?m)^{re.escape(head)}(\d{{1,3}}){re.escape(tail)}\r?$").search(output, at)
-        if hit:
-            found.append((shlex.join(ran), int(hit.group(1)), output[at:hit.start()].strip()))
-            at = hit.end()
+        hits = list(re.finditer(rf"(?m)^{re.escape(head)}(\d{{1,3}}){re.escape(tail)}\r?$", output))
+        if head or tail:
+            # A missing marker (cut output) or an extra one would shift every number to another command.
+            if len(hits) != sum(other == text for _, other in echoes):
+                continue
+            hit = hits[sum(other == text for _, other in echoes[:nth])]
+        else:
+            # A bare number looks like any other, so only the last line of the last echo is sure.
+            if index != len(parts) - 1 or not hits or output[hits[-1].end():].strip():
+                continue
+            hit = hits[-1]
+        found.append((shlex.join(ran), int(hit.group(1)), output[at:hit.start()].strip()))
+        at = hit.end()
     return found
+
+
+def _broke_line(output):
+    """The line that says what broke. What the rest of the chain printed after it says nothing about the failure."""
+    lines = output.splitlines()
+    for number, line in enumerate(lines):
+        if BROKE.search(line):
+            if line.lower().startswith("traceback"):
+                return next((x for x in lines[number + 1:] if x and not x[0].isspace()), line)
+            return line
+    return ""
 
 
 def _suspect(command, output):
@@ -206,7 +229,9 @@ def retire(project, note, why):
     except (OSError, store.SecretFound):
         return
     _forget_record(project, _alone(note["command"]) or norm(note["command"]))
-    upkeep.unwrite(project, note.get("fix", ""), why)
+    # Another live lesson may give the same working command, and then the line still holds.
+    if not any(norm(other.get("fix", "")) == norm(note.get("fix", "")) for other in _live_lessons(project)):
+        upkeep.unwrite(project, note["command"], note.get("fix", ""), why)
 
 
 def sweep(project):
@@ -288,7 +313,8 @@ def succeeded(project, session_id, command, output="", part=False):
         if not statuses:
             hidden = "" if alone else _suspect(raw, output)
             if hidden:
-                left.append({"command": hidden, "error": _clean_error(project, output), "suspect": True})
+                left = [past for past in left if past["command"] != hidden]
+                left.append({"command": hidden, "error": _clean_error(project, _broke_line(output)), "suspect": True})
             session["failed"] = left[-KEEP:]
         project.write_session(session_id, session)
     for one, code, text in statuses:

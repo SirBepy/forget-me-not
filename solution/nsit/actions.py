@@ -39,6 +39,10 @@ HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(['\"]?)([A-Za-z_]\w*)\1")
 MCP_WRITES = re.compile(r"write|edit|create|delete|update|move|replace|insert|remove|patch|save|append", re.I)
 PATHISH = re.compile(r"(?:[\w.-]+/)+[\w.-]*|[\w-]+\.[A-Za-z]{1,6}\b")
 ASSIGN = re.compile(r"^[A-Za-z_]\w*=")
+# The name of a shell function and the label of a case branch: they look like commands and run nothing.
+SH_NAMES = re.compile(r"(?m)(^[ \t]*|\bin[ \t]+|;;[ \t]*)(?:function[ \t]+)?\(?[\w*?|.\"'-]+[ \t]*(?:\(\)|\))")
+# What a line of a script can start with before the program.
+SH_KEYWORDS = ("{", "then", "do", "else", "elif", "if", "while", "until", "!", "time")
 # Too broad to ban on their own: a rule saying only "git" would stop everything.
 TOO_BROAD = frozenset("git npm pnpm yarn sh bash node python python3 make run test add install".split())
 
@@ -275,12 +279,32 @@ def _restores(words):
     return []
 
 
-def _scripts(project, command):
-    """The text of every project script a command runs."""
+def _script_runs(rule, text):
+    """A banned command the text of a script runs, or "".
+
+    Stricter than for a typed command: a script also names things it does not run, so the banned word must be the
+    program or what a runner is told to run.
+    """
+    for words, _ in segments(SH_NAMES.sub(r"\1", text)):
+        while words and words[0] in SH_KEYWORDS:
+            words = words[1:]
+        name, args = _program(words)
+        names = [name] + ([a for a in _plain(args) if a not in ("run", "exec")][:1] if name in RUNNERS else [])
+        line = {"command": shlex.join(words)}
+        if any(runs("Bash", line, allowed) for allowed in rule.get("allow_commands", [])):
+            continue
+        for pattern in rule.get("no_commands", []):
+            if runs("Bash", line, pattern) and _word_in(pattern.lower().split()[0], [name], names):
+                return " ".join(words)
+    return ""
+
+
+def _scripts(project, command, doing=False):
+    """The text of every project script a command runs. `doing` leaves out a call that only asks to look."""
     out = []
     for words, _ in segments(command):
         name, args = _program(words)
-        if not name:
+        if not name or (doing and LOOKING & set(args)):
             continue
         if name in SHELL_PROGRAMS:
             named = _plain(args)[:1] if not any(re.fullmatch(r"-[a-z]*[cn]", a) for a in args) else []
@@ -383,10 +407,10 @@ def broken(project, rule, tool, tool_input, undo=()):
                 found = _changes(project, rule, tool, {"command": text}, undo)
                 if found:
                     return f"running a script that is {found}"
-                for pattern in rule.get("no_commands", []):
-                    found = runs(tool, {"command": text}, pattern)
-                    if found:
-                        return f"running a script that runs `{found[:160]}`"
+            for text in _scripts(project, command, doing=True):
+                found = _script_runs(rule, text)
+                if found:
+                    return f"running a script that runs `{found[:160]}`"
             for text in [command] + scripts if rule.get("keep_out") else []:
                 for folders, literal, only in _swept(text):
                     for folder in folders:

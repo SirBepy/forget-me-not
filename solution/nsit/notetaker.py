@@ -250,7 +250,7 @@ def apply(project, answer, turns, today):
             if old and old.get("title") != note["title"]:
                 past.append(f'Before {said_on} it was "{old.get("title")}"'
                             + (f", because {old['why']}" if old.get("why") else ""))
-            note["history"] = past
+            note["history"] = past[-8:]
         # A raw note and the model's note about the same words are one note, updated in place.
         if not note_id:
             note_id = next((t["raw"] for t in turns if t.get("raw") in merged and t["raw"] not in used

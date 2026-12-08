@@ -138,7 +138,24 @@ class Improve(unittest.TestCase):
         self.assertEqual(self.decision(self.tool(session_id="s2", command="sh scripts/test-v1.sh")), "deny")
         # Behind a pipe the number belongs to the last command, so nothing is concluded.
         self.work('sh scripts/e2e.sh | tail -1; echo "exit=$?"', session_id="s3", stdout="x\nexit=1")
-        self.assertNotIn("tail -1", self.project.read_state("commands"))
+        self.assertNotIn("e2e", str(self.project.read_state("commands")))
+
+    def test_an_exit_code_that_cannot_be_told_apart_is_not_read(self):
+        self.say("count them")
+        # A bare number may be what the command printed, a cut output may have lost a marker, `!` turns it round.
+        self.work("sh scripts/count.sh; echo $?", stdout="42\n0")
+        self.work('sh scripts/a.sh; echo "exit=$?"; sh scripts/b.sh; echo "exit=$?"', stdout="long\nexit=1")
+        self.work('! sh scripts/check.sh; echo "rc=$?"', stdout="rc=1")
+        self.assertEqual(self.project.read_state("commands"), {})
+        self.work("sh scripts/count.sh; echo $?", stdout="42\n7")
+        self.assertEqual(list(self.project.read_state("commands")), ["sh scripts/count.sh"])
+
+    def test_an_error_line_in_a_chain_is_the_one_kept(self):
+        self.say("run the tests")
+        for _ in range(3):
+            self.work("sh scripts/test-v1.sh; ls scripts", stdout="Error: runner v1 was removed\ntimeout.sh")
+        self.assertEqual([f["error"] for f in self.project.read_session("s1")["failed"]],
+                         ["Error: runner v1 was removed"])
 
     def test_an_error_line_in_a_chain_is_offered_to_the_note_taker_as_a_failure(self):
         self.say("run the tests")
@@ -159,6 +176,18 @@ class Improve(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
             self.run_hook("session-start", source="startup", session_id="s2")
         self.assertEqual(pathlib.Path(self.root, "CLAUDE.md").read_text(), f"- {old}\n")
+
+    def test_a_line_the_person_decided_on_is_not_taken_back(self):
+        new = "Build the report with `sh scripts/report.sh --depot north`."
+        self.file("CLAUDE.md", "- Build the report with `sh scripts/report.sh`.\n")
+        self.learn()
+        self.assertTrue(upkeep.edit(self.project, "CLAUDE.md", 1, "Build the report with `sh scripts/report.sh`.",
+                                    new, "they said so"))
+        self.rule("Reports are per depot", keep_out=[], what="Always run sh scripts/report.sh --depot north.")
+        self.file("scripts/report.sh", "exit 0\n")
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
+            self.run_hook("session-start", source="startup", session_id="s2")
+        self.assertEqual(pathlib.Path(self.root, "CLAUDE.md").read_text(), f"- {new}\n")
 
     def test_a_request_to_save_is_not_a_note(self):
         self.assertEqual(capture.decisions("Save that correction so you don't repeat it next time."), [])
@@ -191,6 +220,19 @@ class Improve(unittest.TestCase):
         self.assertEqual(self.decision(self.tool(command="sh scripts/setup.sh")), "deny")
         self.file("scripts/notes.sh", "# npm install is banned\necho 'no npm install here'\n")
         self.assertIsNone(self.decision(self.tool(command="sh scripts/notes.sh")))
+
+    def test_a_script_that_only_names_a_banned_command_runs(self):
+        rules.mark(self.project, self.rule("No deploys", keep_out=[], no_commands=["deploy"], match=["deploy"],
+                                           allow_commands=["make deploy"]), add=("broken",))
+        for body in ('deploy() { echo no; }\n', 'case "$1" in\n  deploy) echo no ;;\nesac\n',
+                     'for step in build deploy; do echo $step; done\n', 'log deploy skipped\n', 'make deploy\n'):
+            self.file("scripts/ops.sh", body)
+            self.assertIsNone(self.decision(self.tool(command="sh scripts/ops.sh")), body)
+        self.file("scripts/ops.sh", "sh scripts/deploy.sh\n")
+        self.assertIsNone(self.decision(self.tool(command="sh scripts/ops.sh --dry-run")))
+        self.assertEqual(self.decision(self.tool(command="git status && sh scripts/ops.sh")), "deny")
+        self.file("scripts/ops.sh", 'if [ -n "$1" ]; then sh scripts/deploy.sh; fi\n')
+        self.assertEqual(self.decision(self.tool(command="sh scripts/ops.sh now")), "deny")
 
     def test_a_ban_for_part_of_the_day(self):
         now = datetime.datetime.now()
