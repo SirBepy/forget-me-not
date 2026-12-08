@@ -150,9 +150,12 @@ class Fixes(unittest.TestCase):
                              "Never use default exports"),
                             ("Don't touch the config. Keep it short in all my projects.", "Keep it short"),
                             ("Always use tabs in all my projects, not only here.", "Always use tabs"),
-                            ("I use pnpm in all my projects.", "I use pnpm")):
+                            ("I use pnpm in all my projects.", "I use pnpm"),
+                            ("Never use tabs. Keep that in mind for all my projects.", "Never use tabs"),
+                            ("Never use tabs. That should be the case in all my projects.", "Never use tabs")):
             self.assertEqual(personal.stated(said)[0], title, said)
         for said in ("Find where I use moment in all my projects.",
+                     "I keep getting this error in all my projects.",
                      "Don't do this for all my projects, just this one.",
                      "Do you remember the layout? Update the license year in all my projects."):
             self.assertEqual(personal.stated(said)[0], "", said)

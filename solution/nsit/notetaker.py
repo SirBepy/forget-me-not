@@ -14,7 +14,7 @@ MAX_TRIES = 3
 BATCH = 12
 # An unanswered turn younger than this may belong to a chat that is still working on it.
 LIVE_SECONDS = 900
-BROKEN_SECTION = "Reported broken: what ran and was read while it was worked on:"
+BROKEN_SECTION = "Reported broken (each goes under incidents once its cause shows here or in the reply):"
 SYSTEM = """You are the note-taker for one software project. You read an excerpt of a chat between a person and a \
 coding assistant and keep only what a later session will need: decisions, standing rules, and facts about how this \
 project works that the person told.
@@ -98,7 +98,7 @@ assistant's own view, never for a one-time exception.
 
 summary: at most 3 sentences on what this chat is about so far, for your next call.
 
-Most turns hold nothing worth keeping: return no notes then."""
+Most turns hold nothing worth keeping: return no notes then. That is about notes only: a reported breakage whose \ncause was seen is still listed under incidents."""
 
 _NOTE = {
     "type": "object", "required": ["title", "type", "who", "when", "why", "what", "topics", "match"],

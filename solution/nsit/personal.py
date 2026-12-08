@@ -14,12 +14,13 @@ SCOPE = re.compile(
 # Without one of these a message about all the person's projects is a task, not a preference.
 WISH = re.compile(r"(?i)\b(?:never|always|remember|prefer\w*|preference|from now on|don'?t|do not|should|must|"
                   r"i (?:want|like)|ends? in|no)\b")
-ORDER = re.compile(r"(?i)^(?:use|keep|write|name|put|avoid|i (?:always )?(?:use|keep|write))\b")
+ORDER = re.compile(r"(?i)^(?:use|keep|write|name|put|avoid|i (?:always )?(?:use|keep(?! \w+ing\b)|write))\b")
 TAIL = re.compile(r"(?i)(?:\s*,?\s*\b(?:please|from now on|too|as well|also))+\W*$")
 ONE_ONLY = re.compile(r"(?i)(?<!not )\b(?:just|only) (?:in |for )?(?:this|the current) (?:one|project|repo)\b|(?<!not )\bonly here\b")
 # "Do that in all my projects": the preference is the sentence before.
-POINTS = re.compile(r"(?i)^(?:(?:do|apply|follow|remember|keep) )?(?:that|this|it|the same)$|"
-                    r"^(?:that|this|it) (?:goes|applies|holds)\b")
+POINTS = re.compile(r"(?i)^(?:(?:do|apply|follow|remember|keep) )?(?:that|this|it|the same)"
+                    r"(?: (?:in mind|rule|thing|way|going forward))*$|"
+                    r"^(?:that|this|it) (?:goes|applies|holds|should (?:be the case|apply|hold))\b")
 LEAD = re.compile(r"(?i)^\W*(?:(?:please|also|and|ok(?:ay)?|from now on|remember|note|save)(?: that| this)?[,:]?\s+)*")
 ONLY = re.compile(r"(?i),?\s*(?:and\s+)?not (?:only|just) (?:in |for )?(?:this one|here)\b")
 
