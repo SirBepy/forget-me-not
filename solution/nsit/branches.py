@@ -116,13 +116,26 @@ def _away(project, here, skip=(), limit=None):
     return found
 
 
-def _had(project, note_id):
-    """True when this branch once had the note (merged, replaced or forgotten here: it does not come back), when a
-    shared branch has it by now (it is a rule for all then), or when git cannot say."""
-    path = f"{_folder(project)}/{note_id}.md"
-    ok, commit = _git(project, "log", "--full-history", "-1", "--format=%H", "HEAD", "--", path)
-    return not ok or bool(commit) or any(
-        _git(project, "cat-file", "-e", f"refs/heads/{branch}:./{path}")[0] for branch in SHARED)
+def _had(project, ids):
+    """Those of these notes that this branch once had (merged, replaced or forgotten here: they do not come back) or
+    that a shared branch has by now (a rule for all then). All of them when git cannot say."""
+    if not ids:
+        return set()
+    folder = _folder(project)
+    # One walk for the whole folder: on a long history a walk per note outlasts the hook.
+    ok, out = _git(project, "log", "--full-history", "-m", "--no-renames", "--relative", "--name-only", "--format=",
+                   "HEAD", "--", folder)
+    if not ok:
+        return set(ids)
+    names = set(out.split("\n"))
+    for branch in SHARED:
+        names.update(_git(project, "ls-tree", "-r", "--name-only", f"refs/heads/{branch}", "--", folder)[1].split("\n"))
+    return {i for i in ids if f"{folder}/{i}.md" in names}
+
+
+def _cleaned(project, text):
+    """Safe to repeat from another branch: no secret, and no option."""
+    return OPTION.sub("(an option for that branch only)", project.clean(text)[0])
 
 
 def _words(project, note):
@@ -139,8 +152,10 @@ def _words(project, note):
 
 def listed(project):
     """{id: one line} for a request to forget."""
+    away = _away(project, current(project))
+    had = _had(project, list(away))
     return {i: f"(said on branch {n['branch']}) {' '.join(_words(project, n).split())[:300]}"
-            for i, n in _away(project, current(project)).items() if not _had(project, i)}
+            for i, n in away.items() if i not in had}
 
 
 def for_message(project, session_id, text):
@@ -152,7 +167,8 @@ def for_message(project, session_id, text):
         return ""
     # The history is read only for what the message is about: it is the slow part.
     matched = notes.matching(_away(project, here, seen, LOOK), text, limit=LOOK)
-    chosen = [note for note in matched if not _had(project, note["id"])][:SHOW]
+    had = _had(project, [note["id"] for note in matched])
+    chosen = [note for note in matched if note["id"] not in had][:SHOW]
     if not chosen:
         return ""
     with project.lock():
@@ -160,8 +176,8 @@ def for_message(project, session_id, text):
         session["branch_shown"] = session["branch_shown"] + [note["id"] for note in chosen]
         project.write_session(session_id, session)
     here = chosen[0]["here"] if PLAIN.fullmatch(chosen[0]["here"]) else "another one"
-    said = "\n\n".join(f"Said on branch {n['branch']} by {n.get('who') or 'someone'} on {n.get('said_on')}:\n"
-                       f"{_words(project, n)}" for n in chosen)
+    said = "\n\n".join(f"Said on branch {n['branch']} by {_cleaned(project, n.get('who') or 'someone')[:80]} on "
+                       f"{_cleaned(project, n.get('said_on') or '')[:40]}:\n{_words(project, n)}" for n in chosen)
     return (f"forget-me-not, for reference only. The current branch is {here}. What follows was said on another branch: "
             "it is not in force here and is not one of this project's notes, so do not apply it, do not add its options "
             "and do not bring it up unless asked what was said. It only shows what the person's words have referred to "

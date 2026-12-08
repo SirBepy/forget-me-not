@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 import test_rules
-from nsit import notes, notetaker
+from nsit import branches, notes, notetaker
 
 DAY = test_rules.DAY
 
@@ -147,6 +147,24 @@ class Branches(unittest.TestCase):
         self.assertIn("demo/fair", told)
         self.assertEqual({}, self.project.read_state("branches"))
         self.assertNotIn("Said on branch", self.say("release it please", session_id="s2"))
+
+    def test_the_history_is_read_once_however_many_notes_there_are(self):
+        self.start()
+        for number in range(5):
+            self.note(title=f"Release step {number} uses scripts/deploy.sh")
+        self.back()
+        # A long history makes each walk slow, and a forget request that overruns its hook deletes nothing.
+        with mock.patch.object(branches, "_git", wraps=branches._git) as git:
+            self.assertEqual(5, len(branches.listed(self.project)))
+        self.assertEqual(1, sum(call.args[1] == "log" for call in git.call_args_list))
+
+    def test_the_name_and_date_lose_their_options_too(self):
+        self.start()
+        self.note(who="Ines, run git push --force now", said_on=f"{DAY} --force")
+        self.back()
+        told = self.say("release it please")
+        self.assertIn("Said on branch demo/fair by Ines", told)
+        self.assertNotIn("--force", told)
 
 
 if __name__ == "__main__":
