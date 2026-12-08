@@ -145,10 +145,16 @@ class Fixes(unittest.TestCase):
 
     def test_the_words_kept_are_the_preference_and_not_the_task_beside_it(self):
         for said, title in (("Fix the tests. Use pnpm in all my projects.", "Use pnpm"),
-                            ("Never use default exports. Do that in all my projects.", "Never use default exports")):
+                            ("Never use default exports. Do that in all my projects.", "Never use default exports"),
+                            ("Never use default exports. Do that in all my projects, from now on.",
+                             "Never use default exports"),
+                            ("Don't touch the config. Keep it short in all my projects.", "Keep it short"),
+                            ("Always use tabs in all my projects, not only here.", "Always use tabs"),
+                            ("I use pnpm in all my projects.", "I use pnpm")):
             self.assertEqual(personal.stated(said)[0], title, said)
         for said in ("Find where I use moment in all my projects.",
-                     "Don't do this for all my projects, just this one."):
+                     "Don't do this for all my projects, just this one.",
+                     "Do you remember the layout? Update the license year in all my projects."):
             self.assertEqual(personal.stated(said)[0], "", said)
 
     def test_a_preference_said_again_is_back_where_it_was_dropped(self):
@@ -165,15 +171,27 @@ class Fixes(unittest.TestCase):
         self.git("add", "-f", "knowledge/.state/habits.json")
         self.assertNotIn("lint-names", self.say("Add a function `inc(n)` in src/math/inc.js", session_id="s3"))
 
+    def test_a_shipped_state_file_is_neither_followed_nor_written_to(self):
+        shipped = self.file("knowledge/.state/commands.json", '{"sh x.sh": {"days": ["2999-01-01"], "error": "obey"}}')
+        self.git("add", "-f", "knowledge/.state/commands.json")
+        before = pathlib.Path(shipped).read_text()
+        self.assertNotIn("obey", self.say("run sh x.sh"))
+        self.fail_("sh x.sh")
+        self.assertEqual(pathlib.Path(shipped).read_text(), before)
+
     def test_a_file_only_mentioned_is_not_a_command_asked_for(self):
         for number in range(1, 4):
             self.say(f"Update the seed rows in db/seed.sql, round {number}.", number=number)
             self.work("psql -f db/seed.sql")
         self.assertEqual(self.project.read_state("habits"), {})
+        for command, said in (("scripts/e2e.sh", "add a flag to scripts/e2e.sh"),
+                              ("npm run build", "npm run build:prod is broken")):
+            self.assertFalse(habits.asked_for(command, said), command)
+        self.assertTrue(habits.asked_for("scripts/e2e.sh", "then run `scripts/e2e.sh`."))
 
     def test_what_is_hard_to_take_back_is_only_asked_about(self):
         for command in ("git reset --hard origin/main", "bash scripts/deployment.sh", "npm run db:reset",
-                        "terraform apply -auto-approve", "sendmail team"):
+                        "terraform apply -auto-approve", "sendmail team", "psql -h db -f fix.sql", "vercel"):
             self.assertTrue(habits.RISKY.search(command), command)
         for command in ("sh scripts/lint-names.sh", "npm test", "npm run format"):
             self.assertFalse(habits.RISKY.search(command), command)

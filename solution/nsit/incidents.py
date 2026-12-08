@@ -46,7 +46,7 @@ def _key(entry):
 
 
 def load(project):
-    found = project.read_private("broke").get("entries", [])
+    found = project.read_state("broke").get("entries", [])
     return [e for e in found if isinstance(e, dict)] if isinstance(found, list) else []
 
 

@@ -14,7 +14,8 @@ TIMES, KEEP_TIMES, KEEP_HABITS = 3, 5, 20
 RISKY = re.compile(
     r"(?i)(?<![a-z])(?:push\w*|deploy\w*|publish\w*|releas\w*|ship|delet\w*|destroy\w*|drop\w*|rm|rmdir|remov\w*|prune|"
     r"purge|wipe|reset|clean\w*|send\w*|e?-?mail\w*|notify|migrat\w*|seed\w*|prod|production|apply|merge|rebase|force|"
-    r"upload\w*|sync|rsync|curl|wget|ssh|scp|sudo|kill\w*|truncate|dd|git|gh|terraform|kubectl|helm|docker|aws|gcloud)"
+    r"upload\w*|sync|rsync|curl|wget|ssh|scp|sftp|ftp|sudo|kill\w*|truncate|dd|git|gh|terraform|kubectl|helm|docker|aws|az|"
+    r"gcloud|gsutil|psql|mysql|vercel|netlify|fly|flyctl|heroku|firebase)"
     r"(?![a-z])")
 NO = re.compile(r"(?i)^\W*(?:no|nope)\b|\b(?:don'?t|do not|stop|no need to|never)\s+(?:\w+\s+)?(?:run|running|do|doing)\b")
 SKIP_WORDS = frozenset("then also run after please tell one line returns return".split())
@@ -22,7 +23,7 @@ SKIP_WORDS = frozenset("then also run after please tell one line returns return"
 
 def _load(project):
     """Only entries made here and shaped as this code writes them."""
-    found = project.read_private("habits")
+    found = project.read_state("habits")
     return {command: habit for command, habit in found.items() if isinstance(habit, dict)
             and isinstance(habit.get("times"), list) and all(isinstance(t, dict) for t in habit["times"])}
 
@@ -39,7 +40,10 @@ def _dirs(said, command):
 def asked_for(command, said):
     """The person wrote the command out. A file they merely mention is not an order to run it."""
     plain = lambda text: " ".join(re.sub(r"[\"'`]", "", text).split())
-    return plain(command) in plain(said)
+    # A bare path is a file's name as much as a command: it needs a word that orders it run.
+    order = "" if " " in plain(command) else r"\b(?:run|execute)\b[^.\n]{0,20}?"
+    whole = order + r"(?<![\w./:-])" + re.escape(plain(command)) + r"(?![\w/:-]|\.\w)"
+    return bool(re.search(whole, plain(said)))
 
 
 def seen(project, turn, command):

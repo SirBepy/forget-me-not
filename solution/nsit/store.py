@@ -49,6 +49,7 @@ class Project:
         self.transcript = transcript
         self._known = None
         self._locked = False
+        self._tracked = None
 
     def _knowledge_dir(self):
         setting = (os.environ.get("NSIT_KNOWLEDGE_DIR") or os.environ.get("CLAUDE_PLUGIN_OPTION_KNOWLEDGE_DIR")
@@ -156,24 +157,30 @@ class Project:
         """For files the plugin itself composes from names, hashes and counts."""
         _replace(path, text)
 
+    def tracked_state(self):
+        """State files git carries. A repository can force an ignored file in, so none of those steers Claude, and
+        none is written to, which would publish what is private."""
+        if self._tracked is None:
+            out = _git(self.state, "ls-files") if os.path.isdir(self.state) else ""
+            # Compared without case: a disk may open `Habits.json` as `habits.json`.
+            self._tracked = {line.lower() for line in out.splitlines()}
+        return self._tracked
+
     def read_state(self, name):
+        if f"{name}.json".lower() in self.tracked_state():
+            return {}
         return read_json(os.path.join(self.state, name + ".json"))
 
-    def read_private(self, name):
-        """State that steers Claude counts only when made here: a repository can force an ignored file into git."""
-        path = os.path.join(self.state, name + ".json")
-        if os.path.exists(path) and _git(self.state, "ls-files", "--", name + ".json"):
-            return {}
-        return read_json(path)
-
     def write_state(self, name, data):
-        _replace(os.path.join(self.state, name + ".json"), json.dumps(data, indent=1) + "\n")
+        if f"{name}.json".lower() not in self.tracked_state():
+            _replace(os.path.join(self.state, name + ".json"), json.dumps(data, indent=1) + "\n")
 
     def sessions(self):
         folder = os.path.join(self.state, "sessions")
         if not os.path.isdir(folder):
             return []
-        return [name[:-5] for name in sorted(os.listdir(folder)) if name.endswith(".json")]
+        return [name[:-5] for name in sorted(os.listdir(folder))
+                if name.endswith(".json") and f"sessions/{name}".lower() not in self.tracked_state()]
 
     def log(self, message):
         """Errors, for whoever debugs the plugin. Cleaned like everything else."""
@@ -202,6 +209,8 @@ class Personal(Project):
         self.transcript = project.transcript
         self._known = project.known
         self._locked = False
+        # Outside every project: its own .gitignore keeps it out.
+        self._tracked = set()
 
     def ensure_state(self):
         # Ignored whole, so a Claude folder kept in git never carries it along.
