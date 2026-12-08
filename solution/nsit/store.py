@@ -180,6 +180,37 @@ class Project:
             pass
 
 
+def config_dir():
+    """The person's own Claude folder."""
+    return os.path.realpath(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"))
+
+
+class Personal(Project):
+    """The person's own folder, outside every project, written with the same secret scan."""
+
+    def __init__(self, project):
+        self.root = project.root
+        self.knowledge = os.path.join(config_dir(), "forget-me-not")
+        self.state = self.knowledge
+        self.transcript = project.transcript
+        self._known = project.known
+        self._locked = False
+
+    def ensure_state(self):
+        # Ignored whole, so a Claude folder kept in git never carries it along.
+        ignore = os.path.join(self.state, ".gitignore")
+        if not os.path.exists(ignore):
+            _replace(ignore, "*\n")
+
+    def write(self, path, text):
+        self.ensure_state()
+        super().write(path, text)
+
+    def write_state(self, name, data):
+        self.ensure_state()
+        super().write_state(name, data)
+
+
 def _replace(path, text):
     """Atomic: a reader sees the old file or the new one, never half of it."""
     os.makedirs(os.path.dirname(path), exist_ok=True)

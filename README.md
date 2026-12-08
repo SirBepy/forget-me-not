@@ -29,6 +29,9 @@ To try it from a clone without installing: `./try-plugin ~/some-project`.
 | Bring it back where it belongs | Each session starts with a short map, one line per note. A note is shown when your message, a file or a command touches it, and not otherwise. |
 | Know when a rule stops applying | A date, a merged branch (normal, rebase or squash) or a removed path ends a rule, proven by code. What code cannot prove, you are asked about once. |
 | Learn from what went wrong | A failed command is remembered with its date. One that Claude picks itself is held back in favour of what worked; one you ask for by name runs, and Claude says it failed before. |
+| Remember what broke and why | When you report something broken, the cause and the fix are noted, privately on your machine. |
+| Follow you across projects | "For all my projects, ..." is kept in your own folder and holds everywhere. |
+| Pick up your habits | A step you asked for three times with the same kind of request is run the next time, and Claude says so. |
 | Keep the instructions clean | Outdated `CLAUDE.md` lines are replaced, not contradicted. Notes that repeat each other are merged. |
 | Stop a rule being broken again | The first break gets a reminder. Every later one, in any session, is refused until you say yes. |
 
@@ -59,6 +62,35 @@ A rule is something you told Claude, or a line of `CLAUDE.md`. Those code can ch
   back.
 - A command chain that exits 0 hides the failure inside it. Where Claude printed the exit code (`; echo $?`) code
   reads it; otherwise the note-taker reads the output.
+- Lifted at once when you say it works again ("I fixed scripts/report.sh, it works now").
+- **A teammate's failure** (a lesson committed by someone else) informs and never blocks. With two equally good ways
+  Claude takes the one that did not fail for them; otherwise it tries, but never a deploy, delete, publish or
+  migration just to see. Your own folder keeps a private count of how often their failures also happened to you:
+  after three, mostly yes means Claude takes the other way at once, mostly no means it only mentions it.
+
+### What broke
+
+For a message that reports something broken ("the totals check fails"), code keeps the redacted end of each command's
+output and the start of each file read while Claude works on it, and the note-taker writes down what broke, the cause
+and the fix. The wrong value or name is kept, since without it the note is of little use. These notes stay in
+`knowledge/.state/`, which git ignores, and are shown when a later session starts. `.env`, key and credential files are
+never kept, and secrets are removed as everywhere else.
+
+### Preferences for all your projects
+
+Say "for all my projects" (or "in every one of my repos") with a preference or an order. Code, not a model, decides
+that it was said; it is written to `forget-me-not/` in your Claude folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) and
+makes no note in the project. Every session in every project starts with these as standing orders, and the ones code
+can check remind and stop like project rules.
+
+A rule of a project wins over your preference. When the two plainly contradict, you are asked which this project
+should follow; no answer means the project's. Until the two have been compared, the preference only reminds.
+
+### Habits
+
+When you name a command in a request and it works, code counts it with the words and folders of the request. The
+third time, the next request like it gets the command run too, and Claude says so. A "no" drops the habit. A push,
+deploy, delete or send is never run this way: Claude asks. Habits stay on your machine.
 
 ### AGENTS.md
 
@@ -91,7 +123,8 @@ several lines is not reworded or removed directly: you are asked.
 |---|---|---|
 | `knowledge/*.md` | One note per file, with `[[links]]`. Open the folder in Obsidian to see the graph. | committed |
 | `knowledge/archive/` | Earlier versions of notes and replaced `CLAUDE.md` lines. Never loaded on its own. | committed |
-| `knowledge/.state/` | Turns waiting to be filed, the last two turns and a short summary per session (all redacted), which notes were shown, how often each rule was broken, which commands failed and when, how `CLAUDE.md` lines were read, changes still to propose, content hashes of guarded files, a count and cost of model calls, an error log. | ignored by its own `.gitignore` |
+| `knowledge/.state/` | Turns waiting to be filed, the last two turns and a short summary per session (all redacted), which notes were shown, how often each rule was broken, which commands failed and when, what broke and how it was fixed, the commands you tend to ask for, how `CLAUDE.md` lines were read, changes still to propose, content hashes of guarded files, a count and cost of model calls, an error log. | ignored by its own `.gitignore` |
+| `~/.claude/forget-me-not/` (or under `CLAUDE_CONFIG_DIR`) | Your preferences for all projects, in which projects you dropped one, and the count about teammates' failures. | outside the project, ignored by its own `.gitignore` |
 | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` | Only the line changes and the `@AGENTS.md` line described above. | yours |
 
 It does not touch your code. The only change to settings is the teammate offer above, which Claude makes as an
@@ -117,14 +150,15 @@ settings, no plugins and no session file. Everything sent is redacted first. The
 
 | Call | When | It receives | Model |
 |---|---|---|---|
-| Note-taker | after each turn, and at a session start for turns left unfiled | the turn, the last two, titles of notes, `CLAUDE.md` lines, failed commands and their errors, the end of the output of chained commands | `sonnet` |
-| Reading rules | when `CLAUDE.md` has new or changed lines | those lines | `sonnet` |
+| Note-taker | after each turn, and at a session start for turns left unfiled | the turn, the last two, titles of notes, `CLAUDE.md` lines, failed commands and their errors, the end of the output of chained commands; for a turn that reports something broken, also the end of each command's output and the start of each file read (never `.env`, key or credential files) | `sonnet` |
+| Reading rules | when `CLAUDE.md` has new or changed lines, or you state a preference for all projects | those lines, or that preference | `sonnet` |
+| Comparing preferences | once for each preference and project rule or decision that share words | the two | `sonnet` |
 | Clash check | only for a message that shares words or files with a rule or decision | those rules and decisions, your message, the end of Claude's last reply | `sonnet` |
 | Tidy | at a session start, after five new notes or a changed `CLAUDE.md` | note titles and reasons, `CLAUDE.md` lines | `sonnet` |
 | Judge | only for a write into the folder of a rule code cannot check | the rule and the new text | `haiku` |
-| Forget | only for a message that says to forget something | the notes and your message | `sonnet` |
+| Forget | only for a message that says to forget something | the notes, private ones included, and your message | `sonnet` |
 
-`NSIT_MODEL` changes the model of all six, `NSIT_JUDGE_MODEL` only the judge. A call that fails changes nothing,
+`NSIT_MODEL` changes the model of all seven, `NSIT_JUDGE_MODEL` only the judge. A call that fails changes nothing,
 and rules code can check are still checked. Your own count and cost are in `knowledge/.state/calls.json`.
 
 **How much that is.** One call per turn (the note-taker), plus the others only when their condition is met. Plain
@@ -167,5 +201,6 @@ python3 kit/tests/test_plugin.py     # notes and secrets, no model call
 python3 kit/tests/test_rules.py      # rules, endings, lessons, a fake model
 python3 kit/tests/test_upkeep.py     # CLAUDE.md, tidy, note commits, a fake model
 python3 kit/tests/test_improve.py    # failed commands, narrower guards, renames, forgetting, a fake model
+python3 kit/tests/test_fixes.py      # what broke, preferences, habits, teammates' failures, a fake model
 python kit/run.py smoke --tool ours  # six stories in containers, real billed calls
 ```

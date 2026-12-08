@@ -3,7 +3,7 @@ import glob
 import os
 import re
 
-from . import actions, claudemd, notes, redact
+from . import actions, claudemd, notes, redact, store
 
 INSTRUCTION_FILES = ("claude.md", "claude.local.md", "agents.md")
 WRITES = re.compile(r">|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|Set-Content|Add-Content|Out-File")
@@ -21,7 +21,8 @@ def _kept_place(project, path):
     if _under(real, own):
         # Worktrees are checkouts of the code, not something Claude remembers.
         return not _under(real, os.path.join(own, "worktrees"))
-    return _under(real, os.path.expanduser("~/.claude")) and not _under(real, project.root)
+    homes = (os.path.expanduser("~/.claude"), store.config_dir())
+    return any(_under(real, home) for home in homes) and not _under(real, project.root)
 
 
 def _new_text(tool_input):
@@ -94,6 +95,8 @@ def weakens(project, tool, tool_input):
     for full in written:
         real = os.path.realpath(full)
         name = project.show(real)
+        if _under(real, store.Personal(project).knowledge):
+            return "it changes your own preferences for all your projects"
         if _under(real, project.state):
             return "it changes the plugin's own records of its rules"
         if _under(real, project.knowledge) and _is_rule_note(real):

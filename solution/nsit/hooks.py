@@ -4,8 +4,8 @@ import subprocess
 import sys
 import time
 
-from . import (actions, capture, claudemd, clash, commits, enforce, ends, forget, guard, lessons, notes, notetaker,
-               recall, rules, store, tidy, upkeep)
+from . import (actions, capture, claudemd, clash, commits, enforce, ends, forget, guard, habits, incidents, lessons,
+               notes, notetaker, personal, recall, rules, store, tidy, upkeep)
 
 # Sent through the same hook as a person's words, but not typed by anyone.
 NOT_A_PERSON = ("<task-notification", "<system-reminder", "<command-name", "<local-command")
@@ -52,6 +52,11 @@ def session_start(data):
         extra += _rules_at_start(project, session_id, source)
     except Exception as error:  # the map must still be shown
         project.log(f"rules at start failed: {type(error).__name__} {error}")
+    try:
+        broke = incidents.at_start(project, session_id)
+        extra = ([broke] if broke else []) + extra
+    except Exception as error:  # the map must still be shown
+        project.log(f"private notes at start failed: {type(error).__name__} {error}")
     out = _context("SessionStart", recall.at_start(project, "\n\n".join(extra)))
     if unfiled:
         out["systemMessage"] = f"forget-me-not: {unfiled} turns unfiled."
@@ -67,6 +72,7 @@ def _rules_at_start(project, session_id, source):
         _in_background("rules", project.root)
     if source == "compact":
         return []
+    personal.compare(project)
     lessons.sweep(project)
     over, unsure = ends.sweep(project)
     out = [f"No longer in force since today, so do not ask about it: {rules.said(rule)} Ended because {why}."
@@ -82,18 +88,49 @@ def _rules_at_start(project, session_id, source):
     if asks:
         # One thing is asked per start: a rule's ending waits for the next one.
         return out + [asks]
+    torn = None if store.headless() else personal.to_ask(project)
+    if torn:
+        personal.asked(project, torn["id"])
+        _asking(project, session_id, torn["id"])
+        return out + [personal.question(project, torn)]
     if unsure:
         rule, why = unsure[0]
         rules.mark(project, rule["id"], asked_end=store.today())
-        with project.lock():
-            session = project.read_session(session_id)
-            session["ending"] = session["ending"] + [rule["id"]]
-            project.write_session(session_id, session)
+        _asking(project, session_id, rule["id"])
         out.append(f"Ask the person once, in your first reply, whether this still holds, because {why}: "
                    f"{rules.said(rule)} It was meant to last until {notes.until_text(rule)}.")
         return out
     install = upkeep.offer(project)
     return out + [install] if install else out
+
+
+def _asking(project, session_id, rule_id):
+    """The person's next message is read as an answer about this rule."""
+    with project.lock():
+        session = project.read_session(session_id)
+        session["ending"] = session["ending"] + [rule_id]
+        project.write_session(session_id, session)
+
+
+def _preference(project, session_id, clean):
+    """(what to tell Claude, the id kept, what is left of the message) for words meant for all projects."""
+    title, rest = personal.stated(clean)
+    if not title:
+        return "", None, clean
+    try:
+        note_id = personal.keep(project, title, clean)
+        personal.compare(project, timeout=15)
+    except (store.SecretFound, OSError, TimeoutError) as error:
+        project.log(f"a preference was not written: {type(error).__name__}")
+        return ("forget-me-not could not keep this for all projects: say so.", None, clean)
+    told = (f"forget-me-not kept this for all the person's projects, in their own folder: \"{title}\". Follow it "
+            "here too. It is not a note of this project: do not write it into the project or its CLAUDE.md.")
+    rule = next((r for r in personal.rules(project) if r["id"] == note_id and r["against"]), None)
+    if rule:
+        personal.asked(project, note_id)
+        _asking(project, session_id, note_id)
+        told += " " + personal.question(project, rule)
+    return told, note_id, rest
 
 
 def _new_request(session):
@@ -145,10 +182,14 @@ def prompt(data):
         # Nothing of this turn is kept or filed: it names what is to be forgotten.
         _snapshot(project, session_id)
         return _context("UserPromptSubmit", forgot)
-    raw = capture.raw_note(project, text, today, notes.topics(notes.load(project)))
+    offered = project.read_session(session_id).get("habit_offered", "")
+    mine, mine_id, rest = _preference(project, session_id, clean)
+    # What was said for all projects makes no note in this one.
+    topics = notes.topics(notes.load(project))
+    raw = capture.raw_note(project, rest if mine_id else text, today, topics) if rest else None
     with project.lock():
         session = project.read_session(session_id)
-        _add_next_turn(project, session, clean)
+        _add_next_turn(project, session, rest)
         raw_id = None
         if raw:
             try:
@@ -156,8 +197,9 @@ def prompt(data):
             except store.SecretFound:
                 project.log("a raw note was not written: it still held something secret")
         turn_id = data.get("prompt_id") or str(time.time())
-        session["pending"].append({"id": turn_id, "day": today, "prompt": clean[:6000], "answer": "",
-                                   "raw": raw_id, "at": time.time()})
+        session["pending"].append({"id": turn_id, "day": today, "prompt": rest[:6000], "answer": "",
+                                   "raw": raw_id, "at": time.time(), "broke": incidents.reported(rest),
+                                   "skip": not rest})
         session["last_raw"] = raw_id
         _new_request(session)
         if raw_id:
@@ -166,15 +208,27 @@ def prompt(data):
         project.write_session(session_id, session)
     told, ids, first = "", [], []
     try:
-        told, ids, first = clash.check(project, session_id, clean, raw_id)
+        told, ids, first = clash.check(project, session_id, clean, mine_id or raw_id)
     except Exception as error:  # the notes must still be shown
         project.log(f"clash check failed: {type(error).__name__} {error}")
     _snapshot(project, session_id)
     try:
         lessons.sweep(project)
+        lessons.corrected(project, clean)
         history = lessons.at_prompt(project, clean)
     except Exception as error:  # the notes must still be shown
         history, _ = "", project.log(f"command history failed: {type(error).__name__} {error}")
+    habit = broke = ""
+    try:
+        habits.answered(project, offered, clean)
+        habit, command = habits.at_prompt(project, clean)
+        broke = incidents.for_message(project, session_id, clean)
+        with project.lock():
+            session = project.read_session(session_id)
+            session["habit_offered"] = command
+            project.write_session(session_id, session)
+    except Exception as error:  # the notes must still be shown
+        project.log(f"habits failed: {type(error).__name__} {error}")
     shown = recall.for_work(project, session_id, clean, skip=ids, first=first)
     if added:
         told = (told + "\n\n" if told else "") + ("forget-me-not: added `@AGENTS.md` to CLAUDE.md, so AGENTS.md is "
@@ -185,7 +239,8 @@ def prompt(data):
             asks = upkeep.ask_text(project)
         except Exception as error:  # the notes must still be shown
             project.log(f"proposals failed: {type(error).__name__} {error}")
-    return _context("UserPromptSubmit", "\n\n".join(part for part in (told, history, shown, asks) if part))
+    parts = (mine, told, history, habit, broke, shown, asks)
+    return _context("UserPromptSubmit", "\n\n".join(part for part in parts if part))
 
 
 def _add_next_turn(project, session, clean):
@@ -311,16 +366,26 @@ def _command(data):
 
 def post_tool(data):
     command = _command(data)
+    response = data.get("tool_response")
     if command:
-        response = data.get("tool_response")
         output = "\n".join(str(response.get(k) or "") for k in ("stdout", "stderr")) if isinstance(response, dict) \
             else str(response or "")
-        lessons.succeeded(_project(data), data.get("session_id"), command, output[-2000:])
+        project = _project(data)
+        lessons.succeeded(project, data.get("session_id"), command, output[-2000:])
+        incidents.see(project, data.get("session_id"), command, output)
+    elif data.get("tool_name") == "Read" and isinstance(response, dict):
+        read = response.get("file")
+        if isinstance(read, dict) and read.get("content"):
+            project = _project(data)
+            path = project.show(os.path.join(project.root, str(read.get("filePath") or "")))
+            incidents.see(project, data.get("session_id"), f"read {path}", str(read["content"])[:20_000], start=True)
     return None
 
 
 def tool_failed(data):
     command = _command(data)
     if command and not data.get("is_interrupt"):
-        lessons.failed(_project(data), data.get("session_id"), command, data.get("error") or "")
+        project = _project(data)
+        lessons.failed(project, data.get("session_id"), command, data.get("error") or "")
+        incidents.see(project, data.get("session_id"), command, data.get("error") or "")
     return None

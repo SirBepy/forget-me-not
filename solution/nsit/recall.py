@@ -1,7 +1,7 @@
 """What Claude sees: a short map when a session starts, and a note's text when the work touches it."""
 import re
 
-from . import notes, store
+from . import lessons, notes, personal, store
 
 NOTE_CAP, INJECT_CAP = 900, 3000
 PATH_KEYS = ("file_path", "path", "notebook_path", "pattern", "glob")
@@ -32,6 +32,9 @@ def header(project):
 def at_start(project, extra=""):
     found = notes.load(project)
     text = header(project)
+    mine = personal.at_start(project)
+    if mine:
+        text += "\n\n" + mine
     if found:
         text += "\n\nNotes so far (open a file for who, when and why):\n" + notes.map_text(project, found)
     else:
@@ -46,7 +49,8 @@ def _block(project, chosen):
         if len(body) > NOTE_CAP:
             body = body[:NOTE_CAP] + " ..."
         ended = " (ended, no longer applies)" if note.get("status") == "ended" else ""
-        part = f"From {project.show(note['path'])}{ended}:\n{body}"
+        theirs = lessons.about(project, note)
+        part = f"From {project.show(note['path'])}{ended}:\n{body}" + (f"\n{theirs}" if theirs else "")
         if size + len(part) > INJECT_CAP:
             break
         parts.append(part)

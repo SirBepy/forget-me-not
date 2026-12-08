@@ -44,7 +44,7 @@ def _judged(project, rule, tool, tool_input, seconds):
 
 def _hits(project, tool, tool_input, undo=()):
     """(rule, what the call does against it, whether the judge said so). Code first, then the judge in the time left."""
-    live = [r for r in rules.active(project) if rules.applies_today(r)]
+    live = [r for r in rules.active(project) if rules.applies_today(r) and not r.get("against")]
     found = [(r, actions.broken(project, r, tool, tool_input, undo), False) for r in live]
     deadline = time.monotonic() + JUDGE_SECONDS
     for rule, what, _ in found:
@@ -72,7 +72,7 @@ def before_tool(project, session_id, tool, tool_input):
         if rule["id"] in session["passes"]:
             continue
         entry = rules.record(project, rule["id"])
-        dropped = by_judge and entry.get("overruled", 0) >= JUDGE_OVERRULED
+        dropped = rule.get("unsure") or (by_judge and entry.get("overruled", 0) >= JUDGE_OVERRULED)
         if (entry.get("broken") or rule["id"] in session["asked"]) and not dropped:
             rules.mark(project, rule["id"], add=("stopped",), **({"judge_stop": True} if by_judge else {}))
             _add(project, session_id, "asked", rule["id"])
@@ -207,7 +207,7 @@ def after_turn(project, session_id):
     found = []
     for rule in rules.active(project):
         before = taken["rules"].get(rule["id"])
-        if before is None or rule["id"] in session["passes"] + session["hit"]:
+        if before is None or rule.get("against") or rule["id"] in session["passes"] + session["hit"]:
             continue
         if any(actions.runs("Bash", {"command": ran}, allowed) for ran in session["ran"]
                for allowed in rule.get("allow_commands", [])):

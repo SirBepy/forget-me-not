@@ -37,7 +37,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "Bash|PowerShell|Read",
         "hooks": [
           {
             "type": "command",
@@ -65,7 +65,7 @@
           {
             "type": "command",
             "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" stop",
-            "timeout": 90,
+            "timeout": 150,
             "statusMessage": "forget-me-not: filing notes"
           }
         ]

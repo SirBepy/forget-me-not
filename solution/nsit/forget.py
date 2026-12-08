@@ -7,7 +7,7 @@ import glob
 import os
 import re
 
-from . import model, notes
+from . import incidents, model, notes, store
 
 # "Forget the ..." at the start of a sentence. Not "don't forget to", "forget it" or "forget about that".
 ASKED = re.compile(
@@ -49,6 +49,11 @@ def done(project, session_id):
 
 
 def _remove(project, note_id):
+    if note_id.startswith("broke-"):
+        incidents.remove(project, note_id)
+        return
+    if note_id.startswith("me-"):
+        project = store.Personal(project)
     if note_id.startswith("archive/"):
         try:
             os.unlink(os.path.join(project.knowledge, note_id + ".md"))
@@ -70,7 +75,7 @@ def scrub(project):
             session.update(pending=[], recent=[], summary="", last_answer="", ran=[], failed=[], shown=[],
                            last_raw=None)
             project.write_session(session_id, session)
-        for name in ("commands.json", "proposals.json", "log.txt"):
+        for name in ("commands.json", "proposals.json", "habits.json", "log.txt"):
             try:
                 os.unlink(os.path.join(project.state, name))
             except OSError:
@@ -82,21 +87,25 @@ def asked(project, session_id, said):
     if not ASKED.search(said):
         return ""
     stored = {i: n for i, n in notes.load(project).items() if not i.startswith("md-")}
+    stored.update(notes.load(store.Personal(project)))
+    private = incidents.listed(project)
     older = _older(project)
-    if not stored and not older:
+    if not stored and not older and not private:
         return ""
     listed = "\n".join([f"- id {i}: {n.get('title')} | {' '.join(n['body'].split())[:300]}"
                         for i, n in list(stored.items())[:80]] +
-                       [f"- id {i}: (earlier version) {body[:200]}" for i, body in list(older.items())[-80:]])
+                       [f"- id {i}: (earlier version) {body[:200]}" for i, body in list(older.items())[-80:]] +
+                       [f"- id {i}: {body[:300]}" for i, body in private.items()])
     answer = model.call(project, "forget", SYSTEM, SCHEMA, f"Notes:\n{listed}\n\nThe message: {said[:2000]}",
                         model.note_model(), 40)
     if answer is None:
         return FAILED
-    ids = [i for i in answer.get("ids", []) if i in stored or i in older]
+    ids = [i for i in answer.get("ids", []) if i in stored or i in older or i in private]
     if not ids:
         return ""
     if answer.get("several"):
-        titles = "\n".join(f"- {stored[i].get('title') if i in stored else older[i][:80]}" for i in ids)
+        titles = "\n".join(f"- {stored[i].get('title') if i in stored else older.get(i, private.get(i, ''))[:80]}"
+                           for i in ids)
         return ("forget-me-not: nothing is deleted yet, because these are different things. List them and ask which "
                 f"to forget; the person can then say \"forget\" and its name.\n{titles}")
     for note_id in ids:

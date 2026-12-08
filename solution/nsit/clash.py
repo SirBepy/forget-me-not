@@ -29,7 +29,8 @@ forecast, plan, hope, question or "probably" is not that.
 
 once and off need the person's own explicit words. A request that merely conflicts is clash, never once.
 Asking for ordinary work that a convention covers (install the dependencies, write a module) is applies, not clash.
-When two items disagree, the one said later wins: give the earlier one none.
+When two items disagree, the one said later wins: give the earlier one none. Not between a preference said "for \
+all your projects" and anything of this project: there the project's item wins, whenever it was said.
 now: for once and off, a few words on what is done instead."""
 SCHEMA = {"type": "object", "required": ["items"], "properties": {"items": {"type": "array", "items": {
     "type": "object", "required": ["id", "verdict"], "properties": {
@@ -56,7 +57,10 @@ def candidates(project, session, text, skip=None):
     paths = actions.PATHISH.findall(text)
     said = notes.words(text + " " + " ".join(paths))
     found = notes.load(project)
-    live = [r for r in rules.active(project) if rules.applies_today(r)]
+    asked = session["last_asked"] + session["ending"] + session["asked"]
+    # A preference the project overrules is only in play while the person is being asked about it.
+    live = [r for r in rules.active(project) if rules.applies_today(r) and r["id"] != skip
+            and (not r.get("against") or r["id"] in asked)]
     others = [n for n in found.values() if n.get("type") in ("decision", "fact") and n.get("status") != "ended"
               and n["id"] != skip and not n["id"].startswith("md-")]
     ranked = []
@@ -79,6 +83,9 @@ def _judge(project, session, chosen, text):
         asked = ""
         if item["id"] in session["last_asked"]:
             asked = " [in its last turn Claude was stopped by this or asked the person about it]"
+        elif item["id"] in session["ending"] and item.get("against"):
+            asked = (" [Claude asked whether this project should follow this preference or its own rule. 'off' when "
+                     "the person says to follow the project's]")
         elif item["id"] in session["ending"]:
             asked = " [Claude asked the person whether this still holds]"
         until = f" (lasts until {notes.until_text(item)})" if notes.until_text(item) else ""
@@ -151,7 +158,8 @@ def check(project, session_id, text, skip=None):
         session["asked"] = list(dict.fromkeys(asked))
         session["just_asked"] = [i for i, (v, _) in verdicts.items() if v == "clash" and i in asked]
         # The question about an ending gets one reply. A later "no" is about something else.
-        session["ending"] = []
+        # One asked about by this very message (a preference just stated) still waits for its answer.
+        session["ending"] = [i for i in session["ending"] if i == skip]
         session["passes"] = session["passes"] + passes
         project.write_session(session_id, session)
     return ("forget-me-not:\n\n" + "\n\n".join(told)) if told else "", ids, first

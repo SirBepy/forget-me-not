@@ -6,7 +6,7 @@ words end or weaken a rule, and both leave a dated line behind.
 import datetime
 import os
 
-from . import claudemd, notes, store
+from . import claudemd, notes, personal, store
 
 DAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
@@ -32,6 +32,7 @@ def active(project):
     ledger = project.read_state("ledger")
     out = [n for n in notes.load(project).values() if n.get("type") == "rule" and n.get("status") == "noted"]
     out += claudemd.rules(project)
+    out += personal.rules(project)
     return [r for r in out if not ledger.get(r["id"], {}).get("ended")]
 
 
@@ -40,6 +41,8 @@ def said(rule):
     title = rule.get("title", "").rstrip(".")
     why = rule.get("why", "").rstrip(".")
     why = f" The reason: {why}." if why and why != "see the quote" else ""
+    if rule.get("personal"):
+        return f"On {rule.get('said_on')} you said, for all your projects: \"{title}\"."
     if rule.get("source"):
         by = f", written by {rule['who']} on {rule['when']}" if rule.get("who") else ""
         return f"{rule['source']}{by}, says: \"{title}\".{why}"
@@ -64,6 +67,9 @@ def mark(project, rule_id, add=(), **values):
 def history(project, item, entry, status=None):
     """Writes a dated line to the note of a rule or decision. A CLAUDE.md line gets a note of its own for this."""
     entry = project.clean(entry)[0]
+    if item.get("personal"):
+        personal.amend(project, item["id"], entry)
+        return
     try:
         with project.lock():
             note_id = item["id"]
@@ -86,4 +92,7 @@ def end(project, rule, reason, by="code"):
     """`by` says what proved it: "code", or the "person" saying so."""
     day = store.today()
     mark(project, rule["id"], ended=day, by=by, reason=project.clean(reason)[0][:200])
+    if rule.get("personal"):
+        personal.end(project, rule, project.clean(reason)[0][:200], by)
+        return
     history(project, rule, f"Ended on {day}: {reason}.", status="ended")

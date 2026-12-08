@@ -115,19 +115,16 @@ def stale(project):
     return [line for line in lines(project) if line[0] not in cache]
 
 
-def refresh(project, timeout=30):
-    """Reads the lines not read before. Nothing is cached when the call fails, so the next start tries again."""
-    new = stale(project)[:BATCH]
-    if not new:
-        return
-    text = "\n".join(f"{index}. {line[3]}" for index, line in enumerate(new, 1))
+def read(project, texts, timeout=30):
+    """For each line: whether it is a rule and what code can check about it. None when the call fails."""
+    text = "\n".join(f"{index}. {line}" for index, line in enumerate(texts, 1))
     answer = model.call(project, "reading CLAUDE.md", SYSTEM, SCHEMA, f"Today: {store.today()}\n\n{text}",
                         model.note_model(), timeout)
     if answer is None:
-        return
+        return None
     found = {item.get("n"): item for item in answer["lines"] if isinstance(item, dict)}
-    entries = {}
-    for index, (rule_id, name, number, _) in enumerate(new, 1):
+    out = []
+    for index in range(1, len(texts) + 1):
         item = found.get(index) or {}
         entry = {"rule": bool(item.get("rule")), "judge": bool(item.get("judge"))}
         for key in (*notes.CHECK_LISTS, "folders", "match"):
@@ -137,6 +134,20 @@ def refresh(project, timeout=30):
         entry["only_existing"] = "yes" if item.get("only_existing") is True else ""
         for key in notes.HOURS:
             entry[key] = notes.hour(item.get(key))
+        out.append(entry)
+    return out
+
+
+def refresh(project, timeout=30):
+    """Reads the lines not read before. Nothing is cached when the call fails, so the next start tries again."""
+    new = stale(project)[:BATCH]
+    if not new:
+        return
+    found = read(project, [line[3] for line in new], timeout)
+    if found is None:
+        return
+    entries = {}
+    for (rule_id, name, number, _), entry in zip(new, found):
         entry["who"], entry["when"] = _written(project, name, number)
         entries[rule_id] = entry
     with project.lock():

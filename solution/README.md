@@ -13,6 +13,7 @@ The plugin. What it does, how to install it, what it writes where and every mode
 | `nsit/rules.py`, `nsit/enforce.py`, `nsit/actions.py`, `nsit/guard.py`, `nsit/clash.py`, `nsit/ends.py` | rules |
 | `nsit/claudemd.py`, `nsit/upkeep.py`, `nsit/tidy.py` | `CLAUDE.md` and the tidy pass |
 | `nsit/lessons.py`, `nsit/commits.py`, `nsit/model.py` | lessons, note commits, model calls |
+| `nsit/incidents.py`, `nsit/personal.py`, `nsit/habits.py` | what broke, preferences for all projects, habits |
 
 ## Linux probes
 

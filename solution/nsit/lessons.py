@@ -11,7 +11,7 @@ import os
 import re
 import shlex
 
-from . import actions, ends, notes, redact, store, upkeep
+from . import actions, ends, habits, incidents, notes, redact, rules, store, upkeep
 
 KEEP = 5
 STEER_DAYS = 30
@@ -28,8 +28,14 @@ TEMPORARY = re.compile(
     r"could not (?:get|acquire )?\s*(?:a |the )?lock|another process|resource busy|no space left|"
     r"authentication (?:failed|required)|permission denied \(publickey|unauthori[sz]ed|\bforbidden\b|not logged in|"
     r"(?:please|you must) (?:log|sign) ?in|(?:api[ _-]?key|token|password|credentials?)\b[^\n]{0,30}\b"
-    r"(?:not set|missing|expired|invalid)|(?:missing|no) (?:api[ _-]?key|token|credentials?)\b")
+    r"(?:not set|missing|expired|invalid)|(?:missing|no) (?:api[ _-]?key|token|credentials?)\b|"
+    r"(?:key|token|secret|password)\b[^\n]{0,20}\b(?:is )?(?:not set|unset|not provided)\b|"
+    r"ENOTFOUND|ECONNREFUSED|ECONNRESET|ETIMEDOUT|EAI_AGAIN|certificate (?:has expired|verify)")
 
+
+# The person's own word that a command is fine again.
+CORRECTED = re.compile(r"(?i)\b(?:works (?:again|now|fine)|(?:is|are) working (?:again|now)|(?:is|was|has been|got) "
+                       r"(?:now )?fixed|(?:i|we)(?:'ve| have)? fixed|(?:is|should be) fine now)\b")
 
 # A line a program prints when it breaks. Only a hint: the note-taker says whether the command really failed.
 BROKE = re.compile(r"(?im)^(?:[\w./-]+: )?(?:error|fatal)\b|command not found|: not found$|no such file or directory|"
@@ -247,15 +253,53 @@ def sweep(project):
         _forget_record(project, command)
 
 
+def theirs(project, note):
+    """A lesson a teammate's machine taught: it informs here and never holds anything back."""
+    return note.get("type") == "lesson" and bool(note.get("said_by")) and note["said_by"] != project.speaker()
+
+
+def _tally(project, command, outcome):
+    """What a teammate's failed command does when it is really run here, kept in the person's own folder."""
+    for note in _live_lessons(project):
+        if _simple(note["command"]) == _simple(command) and theirs(project, note):
+            mine = store.Personal(project)
+            with mine.lock():
+                seen = mine.read_state("coworkers")
+                who = seen.setdefault(note["said_by"], {})
+                who[f"{os.path.basename(project.root)}/{note['id']}"] = outcome
+                mine.write_state("coworkers", seen)
+
+
+def about(project, note):
+    """What to say beside a teammate's lesson."""
+    if note.get("status") != "noted" or not theirs(project, note):
+        return ""
+    who = note["said_by"]
+    out = f"This was seen on {who}'s machine, not here, so it informs and never blocks."
+    seen = list(store.Personal(project).read_state("coworkers").get(who, {}).values())
+    failures = seen.count("failed")
+    if len(seen) >= 3 and failures * 2 > len(seen):
+        return (f"{out} {failures} of {len(seen)} of {who}'s failures also happened here, so take the other way at "
+                "once and say why.")
+    if len(seen) >= 3 and failures * 2 < len(seen):
+        return f"{out} {len(seen) - failures} of {len(seen)} of {who}'s failures did not happen here: just mention it."
+    return (f"{out} With two equally good ways, take the one that did not fail for {who}. Otherwise run it and see "
+            "whether it fails here too, but never try a deploy, delete, publish or migration just to see.")
+
+
 def failed(project, session_id, command, error):
+    if str(error).lstrip().startswith("forget-me-not"):
+        return  # the plugin's own refusal is not the command failing
     if "\n" in str(command).strip() or not _runs_something(norm(command)):
         return
     command, error = norm(command), _clean_error(project, error)
     alone = _alone(command)
     passing = bool(TEMPORARY.search(error))
     if alone and not passing:
+        _tally(project, alone, "failed")
         # What was said to work does not either, so the old way is open to be tried again.
-        over = [n for n in _live_lessons(project) if _simple(n.get("fix", "")) == [alone]]
+        over = [n for n in _live_lessons(project)
+                if _simple(n.get("fix", "")) == [alone] and not theirs(project, n)]
         for note in over:
             retire(project, note, f"the command it gave, `{alone}`, failed too.")
         with project.lock():
@@ -272,7 +316,9 @@ def failed(project, session_id, command, error):
     with project.lock():
         session = project.read_session(session_id)
         rest = [f for f in session["failed"] if f["command"] != command]
-        session["failed"] = (rest + [{"command": command, "error": error}])[-KEEP:]
+        turn = _pending_turn(session)
+        session["failed"] = (rest + [{"command": command, "error": error,
+                                      "turn": turn["id"] if turn else ""}])[-KEEP:]
         project.write_session(session_id, session)
 
 
@@ -285,14 +331,17 @@ def succeeded(project, session_id, command, output="", part=False):
     # Alone or joined by && alone, exit 0 proves every part of it.
     if not re.search(r"[;|\n]", raw.strip()):
         _forget_record(project, alone or command)
+        _tally(project, command, "worked")
         for note in _live_lessons(project):
-            if _simple(note["command"]) == _simple(command):
+            if _simple(note["command"]) == _simple(command) and not theirs(project, note):
                 retire(project, note, "the command works as it is again.")
     with project.lock():
         session = project.read_session(session_id)
         # As it ran: with the line breaks, a comment line still ends where it did.
         session["ran"] = (session["ran"] + ([] if part else [raw]))[-30:]
         left, turn = [], _pending_turn(session)
+        if turn is not None:
+            _count_habits(project, turn, raw)
         if turn is not None and _runs_something(command):
             if alone:
                 turn["worked"] = (turn.get("worked", []) + [alone])[-8:]
@@ -305,16 +354,24 @@ def succeeded(project, session_id, command, output="", part=False):
             if _simple(past["command"]) == _simple(command):
                 continue  # it works as it is: a one-off, not a lesson
             # Looking at the script that failed (cat, grep) is not a way of doing its job.
-            if turn is not None and one_line and _runs_something(command) \
-                    and _pieces(past["command"]) & _pieces(command):
-                turn["fixes"] = (turn.get("fixes", []) + [dict(past, fix=command)])[-KEEP:]
-            else:
+            ran = turn is not None and one_line and _runs_something(command)
+            shared = ran and _pieces(past["command"]) & _pieces(command)
+            # In the same request the two may do one job and share no word (test-old.sh, then e2e.sh).
+            same_request = ran and alone and past.get("turn") == turn["id"] \
+                and sum(f["command"] == past["command"] for f in turn.get("fixes", [])) < 2
+            if shared or same_request:
+                pair = {key: past[key] for key in ("command", "error", "suspect") if key in past}
+                pair["fix"] = command
+                if pair not in turn.get("fixes", []):
+                    turn["fixes"] = (turn.get("fixes", []) + [pair])[-KEEP:]
+            if not shared:
                 left.append(past)
         if not statuses:
             hidden = "" if alone else _suspect(raw, output)
             if hidden:
                 left = [past for past in left if past["command"] != hidden]
-                left.append({"command": hidden, "error": _clean_error(project, _broke_line(output)), "suspect": True})
+                left.append({"command": hidden, "error": _clean_error(project, _broke_line(output)), "suspect": True,
+                             "turn": turn["id"] if turn else ""})
             session["failed"] = left[-KEEP:]
         project.write_session(session_id, session)
     for one, code, text in statuses:
@@ -322,6 +379,35 @@ def succeeded(project, session_id, command, output="", part=False):
             failed(project, session_id, one, f"Exit code {code}\n{text or output.strip()}"[-2000:])
         else:
             succeeded(project, session_id, one, part=True)
+
+
+def _count_habits(project, turn, raw):
+    """A command the person named that this exit 0 proves: every part of an && line, else only the last one."""
+    parts = actions.chain(raw)
+    if re.search(r"[;|\n]", raw.strip()):
+        parts = parts[-1:] if parts and parts[-1][2] != "|" else []
+    for words, _, _, _ in parts:
+        one = shlex.join(words)
+        program = actions._program(words)[0]
+        if program and program not in actions.NOT_RUNNING and _named(one, turn.get("prompt", "")):
+            habits.seen(project, turn, one)
+
+
+def corrected(project, said):
+    """Their word that a command works again clears what was held against it, at once."""
+    if not CORRECTED.search(said) or said.rstrip().endswith("?"):
+        return
+    for note in _live_lessons(project):
+        if _named(note["command"], said):
+            retire(project, note, f"{project.speaker()} said it works.")
+    for command in list(project.read_state("commands")):
+        if _named(command, said):
+            _forget_record(project, command)
+
+
+def _banned(project, command):
+    return any(actions.broken(project, rule, "Bash", {"command": command}) for rule in rules.active(project)
+               if rules.applies_today(rule))
 
 
 def _write(project, item, command, fix, speaker, today):
@@ -381,7 +467,8 @@ def at_prompt(project, said):
     """What failed before among the commands this message names."""
     told = []
     for command, record in project.read_state("commands").items():
-        if not _fresh(record) or not _named(command, said):
+        # One they told Claude never to run is not "run as asked": the rule's own question comes first.
+        if not _fresh(record) or not _named(command, said) or _banned(project, command):
             continue
         days = ", ".join(dict.fromkeys(record.get("days", [])))
         told.append(f"`{command}` failed here on {days}: {record.get('error')}. The person named it, so run it as "

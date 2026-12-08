@@ -120,6 +120,10 @@ class Project(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, ignore_errors=True)
         subprocess.run(["git", "init", "-q", self.root], check=True)
         subprocess.run(["git", "-C", self.root, "config", "user.name", "Marko"], check=True)
+        # Never the real home: preferences for all projects are written there.
+        self.home = tempfile.mkdtemp(prefix="nsit-home-")
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        os.environ["CLAUDE_CONFIG_DIR"] = self.home
         self.env_value = "Zeta9" + "plainvalue"
         (pathlib.Path(self.root) / ".env").write_text(f"SERVICE_API_KEY={self.env_value}\n")
         for name in ("NSIT_KNOWLEDGE_DIR", "CLAUDE_PLUGIN_OPTION_KNOWLEDGE_DIR"):

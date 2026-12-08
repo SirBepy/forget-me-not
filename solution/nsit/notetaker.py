@@ -5,7 +5,8 @@ import datetime
 import re
 import time
 
-from . import claudemd, commits, ends, lessons, model, notes, redact, rules, store, tidy, upkeep
+from . import (claudemd, commits, ends, incidents, lessons, model, notes, redact, rules, store, tidy,
+               upkeep)
 
 CLAIM_SECONDS = 150
 # A turn that keeps failing is let go: its raw note stays, and no later session pays for it again.
@@ -78,8 +79,14 @@ one only when the output plainly shows that a command in the chain broke (not a 
 command that ran in these turns did the same job and worked. command and fix: those two commands, copied exactly. \
 error: the line that shows the failure. title, why, match: as for lessons.
 
+incidents: only when entries under "Reported broken" are given, and only when they or the reply show what was wrong. \
+broke: what failed. cause: why, with the exact wrong value or name that was seen in the output or file (these notes \
+stay private on this machine, so values belong here; never a password, key or token). fix: what was done about it, \
+and whether it then worked.
+
 Never write passwords, keys, tokens or other secret values. "[withheld]" marks something removed: do not guess it. \
-A decision that is about a secret says "value withheld". Of a setting read from .env or a config file, keep its name and what it is for, not its value.
+A decision that is about a secret says "value withheld". Of a setting read from .env or a config file, keep its name and what it is for, not its value (incidents excepted, \
+never for a secret).
 
 outdated: lines under "Already in CLAUDE.md" that the person's own words in these turns make wrong, because they \
 changed the choice the line states or called it off. n: the line's number. new: the line rewritten to say what holds \
@@ -113,6 +120,9 @@ SCHEMA = {
             "type": "object", "required": ["command", "fix", "error", "title", "why"], "properties": {
                 "command": model.STRING, "fix": model.STRING, "error": model.STRING, "title": model.STRING,
                 "why": model.STRING, "match": model.STRINGS}}},
+        "incidents": {"type": "array", "maxItems": 3, "items": {
+            "type": "object", "required": ["broke", "cause", "fix"], "properties": {
+                "broke": model.STRING, "cause": model.STRING, "fix": model.STRING}}},
         "outdated": {"type": "array", "items": {"type": "object", "required": ["n", "new", "why"], "properties": {
             "n": {"type": "integer"}, "new": model.STRING, "why": model.STRING}}},
     },
@@ -123,7 +133,7 @@ def call_model(project, text, timeout):
     return model.call(project, "note-taker", SYSTEM, SCHEMA, text, model.note_model(), timeout)
 
 
-def build_input(project, session, turns, existing, today, written=()):
+def build_input(project, session, turns, existing, today, written=(), outputs=True):
     parts = [f"Today: {today}", f"Speaker (the person typing): {project.speaker()}",
              f"Topic list: {', '.join(notes.topics(existing)) or 'none yet'}", "", "Existing notes:"]
     noted = [n for n in existing.values() if n.get("status") != "raw" and not n["id"].startswith("md-")]
@@ -150,7 +160,11 @@ def build_input(project, session, turns, existing, today, written=()):
         for number, pair in enumerate(fixes, 1):
             parts += [f"k {number}: failed: {pair['command']}", f"  error: {pair['error'][-400:]}",
                       f"  worked: {pair['fix']}"]
-    chains = [c for t in turns for c in t.get("chains", [])]
+    if any(t.get("broke") for t in turns):
+        parts += ["", "Reported broken: what ran and was read while it was worked on:"]
+        for entry in [e for t in turns for e in t.get("trace", [])][-incidents.ENTRIES:] if outputs else []:
+            parts += [f"- {entry['command']}", f"  output: {entry['output']}"]
+    chains = [c for t in turns for c in t.get("chains", [])] if outputs else []
     if chains:
         parts += ["", "Chains that exited 0, with the end of their output:"]
         for chain in chains[-6:]:
@@ -274,6 +288,8 @@ def apply(project, answer, turns, today):
             project.log(f"a note was not written: {error}")
     lessons.save(project, answer.get("lessons") or [], [f for t in turns for f in t.get("fixes", [])], speaker, said_on)
     lessons.save_hidden(project, answer.get("hidden") or [], turns, speaker, said_on)
+    if any(t.get("broke") for t in turns):
+        incidents.save(project, answer.get("incidents") or [], said_on)
     raw_ids = {t.get("raw") for t in turns if t.get("raw")}
     for verdict in verdicts:
         note_id = verdict.get("id")
@@ -293,8 +309,10 @@ def claim(project, session_id, limit=BATCH):
     with project.lock():
         session = project.read_session(session_id)
         now = time.time()
-        kept = [t for t in session["pending"] if t.get("tries", 0) < MAX_TRIES]
-        turns = [t for t in kept if t.get("claimed", 0) < now and not _live(t, now)][:limit]
+        # A turn that only stated a preference for all projects makes no note here.
+        kept = [t for t in session["pending"] if t.get("tries", 0) < MAX_TRIES
+                and not (t.get("skip") and t.get("done"))]
+        turns = [t for t in kept if t.get("claimed", 0) < now and not _live(t, now) and not t.get("skip")][:limit]
         for turn in turns:
             turn["claimed"] = now + CLAIM_SECONDS
         if turns or len(kept) != len(session["pending"]):
@@ -331,7 +349,12 @@ def file_turns(project, batch, timeout):
     today = store.today()
     context = batch[-1][1] if len(batch) == 1 else {}
     lines = claudemd.lines(project)[:60]
-    answer = call_model(project, build_input(project, context, turns, notes.load(project), today, lines), timeout)
+    existing = notes.load(project)
+    answer = call_model(project, build_input(project, context, turns, existing, today, lines), timeout)
+    if answer is None and any(t.get("trace") or t.get("chains") for t in turns):
+        # Output that is unclean or too much must not cost the turn its notes.
+        answer = call_model(project, build_input(project, context, turns, existing, today, lines, outputs=False),
+                            timeout // 2)
     if answer is not None:
         try:
             with project.lock():
@@ -395,4 +418,4 @@ def unfiled(project, failed_only=False):
     """How many turns are waiting, not counting those a chat is still working on."""
     now = time.time()
     return sum(1 for s in project.sessions() for t in project.read_session(s)["pending"]
-               if not _live(t, now) and (t.get("tries", 0) or not failed_only))
+               if not _live(t, now) and not t.get("skip") and (t.get("tries", 0) or not failed_only))
