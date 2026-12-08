@@ -123,9 +123,9 @@ never kept, and secrets are removed as everywhere else.
 <summary><b>Preferences for all your projects</b></summary>
 
 Say "for all my projects" (or "in every one of my repos") with a preference or an order. Code, not a model, decides
-that it was said, so say it as one: "always", "never", "I want", "use ...", "answer ...". A wording code does not
-recognise ("for all my projects: tabs, not spaces") stays a note of this project. A recognised one is written to `forget-me-not/` in your Claude folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) and
-makes no note in the project. Every session in every project starts with these as standing orders, and the ones code
+that it was said, so say it as one: "always", "never", "I want", "use ...", "answer briefly". A wording code does not
+recognise ("for all my projects: tabs, not spaces") stays a note of this project. A recognised one is written to
+`forget-me-not/` in your Claude folder (`~/.claude`, or `CLAUDE_CONFIG_DIR`) and makes no note in the project. Every session in every project starts with these as standing orders, and the ones code
 can check remind and stop like project rules.
 
 A rule of a project wins over your preference. When the two plainly contradict, you are asked which this project

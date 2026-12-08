@@ -10,9 +10,15 @@ import re
 from . import notes, redact
 
 BROKEN = re.compile(r"(?i)\b(?:fail(?:s|ed|ing|ure)?|broken?|broke|errors?|crash(?:es|ed|ing)?|bug|wrong|stuck|"
-                    r"(?:doesn'?t|does not|isn'?t|stopped|not) work(?:s|ing)?|(?:blows?|blowing|blew|blown) up|"
-                    r"traceback|(?:unhandled|uncaught) exception|throw(?:s|ing) an? (?:\w+ )?(?:error|exception)|"
-                    r"won['’]?t (?:start|run|build|load|boot)|not (?:starting|building)|acting up|borked)\b")
+                    r"(?:doesn'?t|does not|isn'?t|stopped|not) work(?:s|ing)?|(?:blows|blowing|blew|blown) up|"
+                    # "Blow up the thumbnail", "add a traceback" and "make sure it won't run twice" report nothing.
+                    r"blow up(?!\s+(?:the|a|an|this|that|these|its?|our|my)\b)|"
+                    r"(?:getting|got|get|gives?|giving|see(?:ing)?|throws?|there(?:['’]s| is)|here(?:['’]s| is)) "
+                    r"(?:a |this |the )?traceback|traceback(?=\s*(?::|\(most recent|below\b))|"
+                    r"(?:unhandled|uncaught) exception|throw(?:s|ing) an? (?:\w+ )?(?:error|exception)|"
+                    r"won['’]?t (?:start|run|build|load|boot)"
+                    r"(?=\s*(?:$|[.,;:!?(\n-]|(?:up|at all|anymore|any more|for me|on|in|when|locally)\b))|"
+                    r"(?:is|it['’]?s|['’]s|still) not (?:starting|building)(?!\s+(?:a|an|the)\b)|acting up|borked)\b")
 # Their content is never kept, not even redacted.
 SECRET_PATH = re.compile(r"(?i)(?:^|[\s/'\"=<])(?:\.env[\w.-]*|(?!(?:process|import\.meta)\.env)[\w-][\w.-]*\.env(?:\.[\w-]+)*|"
                          r"[\w.-]*\.(?:pem|key|p12|pfx|keystore)|id_(?:rsa|ed\w+)|\.npmrc|\.pypirc|\.netrc|\.pgpass|[\w.-]*(?:credential|secret)[\w.-]*)(?=$|[\s'\"/;|&)>])|\bprintenv\b")

@@ -336,9 +336,35 @@ class Fixes(unittest.TestCase):
 
     def test_a_rule_of_another_folder_is_set_aside_for_this_request(self):
         self.rule("Amounts are whole cents", keep_out=[], folders=["app/payments"], match=["fee"])
+        self.file("app/ui/a.py", "")
         self.assertIn("Amounts are whole cents", self.say("add a fee in app/payments/fee.py"))
         self.assertNotIn("other folders", self.say("now round the fee in app/payments/fee.py", number=2))
         self.assertIn("other folders", self.say("add a spinner helper in app/ui/spin.py", number=3))
+        for number, said in enumerate(("round the spinner and/or the bar", "see https://example.com/docs/spin"), 4):
+            self.assertNotIn("other folders", self.say(said, number=number), said)
+
+    def test_a_task_that_opens_like_a_manner_is_not_a_preference(self):
+        for said in ("Across all my repos, respond to the open Dependabot PRs.",
+                     "For all my projects, talk me through the dependency upgrades."):
+            self.assertEqual(personal.stated(said)[0], "", said)
+        for said in ("Answer in short sentences in all my projects.", "OK so for all my projects: answer briefly!"):
+            self.assertNotEqual(personal.stated(said)[0], "", said)
+
+    def test_ordinary_requests_report_nothing_broken_and_float_no_idea(self):
+        for said in ("we're not building a mobile app", "make sure the migration won't run twice",
+                     "blow up the thumbnail to 200%", "add a traceback to the logger"):
+            self.assertIsNone(incidents.BROKEN.search(said), said)
+        for said in ("the app won't start", "my app's not starting", "I'm getting a traceback"):
+            self.assertIsNotNone(incidents.BROKEN.search(said), said)
+        ideas.keep(self.project, "Wondering if you could delete the old migrations folder for me?", "me", "2026-12-08")
+        self.assertEqual(ideas.load(self.project), [])
+
+    def test_a_second_condition_is_not_dropped_for_a_done_branch(self):
+        self.git("commit", "-qm", "start", "--allow-empty")
+        self.git("branch", "redesign")
+        for words in ("the redesign branch work is done and QA signs off",
+                      "the designs for the redesign branch are finished"):
+            self.assertEqual(notetaker._merge_end(self.project, words), ("", words))
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 """What Claude sees: a short map when a session starts, and a note's text when the work touches it."""
+import os
 import re
 
 from . import actions, lessons, notes, personal, store
@@ -82,7 +83,9 @@ def for_work(project, session_id, text, paths=(), skip=(), first=()):
 
 def elsewhere(project, session_id, text):
     """Claude carries one folder's rule into a request about another folder, to say that it does not apply."""
-    named = [p.strip("./").lower() for p in actions.PATHISH.findall(text) if "/" in p]
+    paths = [p.removeprefix("./").rstrip("./") for p in actions.PATHISH.findall(text) if "/" in p]
+    # "and/or" and a web address read like paths: only what starts at something in the project is one.
+    named = [p.lower() for p in paths if p and os.path.exists(os.path.join(project.root, p.split("/")[0]))]
     if not named:
         return ""
     found = notes.load(project)

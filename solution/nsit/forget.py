@@ -11,8 +11,7 @@ from . import ideas, incidents, model, notes, store
 
 # "Forget the ..." at the start of a sentence. Not "don't forget to", "forget it" or "forget about that".
 ASKED = re.compile(
-    r"(?i)(?:^|[.!]\s+)(?:(?:please|ok(?:ay)?|now|also|and|can you|could you|actually|so|oh|hey|yeah|right|btw|"
-    r"anyway)[, ]+)*forget\s+"
+    r"(?i)(?:^|[.!]\s+)(?:(?:please|ok(?:ay)?|now|also|and|can you|could you|actually|oh|hey|btw)[, ]+)*forget\s+"
     r"(?!(?:it|that|this|about (?:it|that|this))\s*(?:[.!,?]|$))\S")
 
 SYSTEM = """A person sent a message about forgetting something. You see the notes stored about their project. The \

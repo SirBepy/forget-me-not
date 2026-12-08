@@ -15,16 +15,20 @@ SCOPE = re.compile(
 WISH = re.compile(r"(?i)\b(?:never|always|remember|prefer\w*|preference|from now on|don'?t|do not|should|must|"
                   r"i (?:want|like)|ends? in|no)\b")
 ORDER = re.compile(r"(?i)^(?:use|keep|write|name|put|avoid|i (?:always )?(?:use|keep(?! (?!(?:every|any|no|some)thing\b)\w+ing\b)|write))\b")
-# These also open questions and tasks, so they count only when the sentence opens with all the projects.
-MANNER = re.compile(r"(?i)^(?:answer|reply|respond|speak|talk|be)\b"
-                    r"(?!\s+(?:me\s+)?(?:what|how|why|which|whether|this|that|if)\b)")
+# How to talk to the person. These verbs also open tasks ("respond to the open PRs"), so every word after one must be
+# about the manner of speaking.
+MANNER = re.compile(r"(?i)^(?:answer|reply|respond|speak|talk|be)(?:\s+(?:to\s+)?me)?(?:[\s,]+(?:to the point|in|with|"
+                    r"me|more|less|very|and|or|a|one|two|three|few|short|brief|briefly|concise|concisely|terse|tersely|"
+                    r"plain|plainly|simple|simply|direct|directly|blunt|honest|formal|casual|polite|politely|sentences?|"
+                    r"words?|lines?|bullets?|points?|language|thanks|english|german|croatian|french|spanish|italian|"
+                    r"portuguese|dutch))+[.!]*$")
 TAIL = re.compile(r"(?i)(?:\s*,?\s*\b(?:please|from now on|too|as well|also))+\W*$")
 ONE_ONLY = re.compile(r"(?i)(?<!not )\b(?:just|only) (?:in |for )?(?:this|the current) (?:one|project|repo)\b|(?<!not )\bonly here\b")
 # "Do that in all my projects": the preference is the sentence before.
 POINTS = re.compile(r"(?i)^(?:(?:do|apply|follow|remember|keep) )?(?:that|this|it|the same)"
                     r"(?: (?:in mind|rule|thing|way|going forward))*$|"
                     r"^(?:that|this|it) (?:goes|applies|holds|should (?:be the case|apply|hold))\b")
-LEAD = re.compile(r"(?i)^\W*(?:(?:please|also|and|ok(?:ay)?|from now on|remember|note|save)(?: that| this)?[,:]?\s+)*")
+LEAD = re.compile(r"(?i)^\W*(?:(?:please|also|and|so|ok(?:ay)?|from now on|remember|note|save)(?: that| this)?[,:]?\s+)*")
 ONLY = re.compile(r"(?i),?\s*(?:and\s+)?not (?:only|just) (?:in |for )?(?:this one|here)\b")
 
 PAIRS_SYSTEM = """Each numbered pair holds a person's own preference, meant for all their projects, and something \
@@ -51,8 +55,7 @@ def stated(said):
             used.add(index - 1)
         # "Remember that." counts; a question that happens to hold the word does not.
         pointed = any(capture.POINTER.match(s) and re.search(r"(?i)\bremember\b", s) for s in sentences)
-        wished = WISH.search(sentence) or WISH.search(rest) or ORDER.search(rest) or pointed \
-            or (MANNER.search(rest) and SCOPE.match(LEAD.sub("", sentence)))
+        wished = WISH.search(sentence) or WISH.search(rest) or ORDER.search(rest) or MANNER.search(rest) or pointed
         if len(rest.split()) >= 2 and wished:
             kept.append(rest)
             taken |= used

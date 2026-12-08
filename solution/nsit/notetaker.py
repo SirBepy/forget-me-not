@@ -202,8 +202,10 @@ def _day(value, fallback):
 
 def _merge_end(project, words):
     """(branch, rest): "until the redesign branch is merged" is an end code can prove."""
-    if words and re.search(r"(?i)\bmerg|\blands?\b|\blanded\b|\bbranch\b[^.;]{0,40}\b(?:done|finished|completed?|"
-                           r"shipped)\b", words):
+    # A branch that is "done" counts only on its own: with an "and" there is a second condition code cannot prove.
+    done = re.search(r"(?i)\bbranch(?:\s+work)?(?:\s+on\s+[\w./-]+)?\s+(?:is\s+|has\s+been\s+)?"
+                     r"(?:done|finished|completed?|shipped)\b", words or "") and not re.search(r"(?i)\band\b", words)
+    if words and (done or re.search(r"(?i)\bmerg|\blands?\b|\blanded\b", words)):
         found, out = ends._git(project, "for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes")
         said = notes.words(words)
         named = [b for b in (out.split() if found else [])

@@ -12,7 +12,8 @@ FLOATED = re.compile(
     r"(?i)\b(?:maybe|perhaps|wonder(?:ing|ed)?|half an idea|(?:an|one) idea|thinking about|toying with|what if|"
     r"we could(?!\s+not\b)|might want|(?:idle|random|just a) thought)\b")
 # An idea is often asked aloud ("idle thought, what if ...?"). Without one of these a question is only a question.
-ALOUD = re.compile(r"(?i)\b(?:(?:idle|random|just a) thought|wonder(?:ing)?|half an idea)\b")
+ALOUD = re.compile(r"(?i)\b(?:(?:idle|random|just a) thought|wonder(?:ing)? (?:if|whether)(?! (?:you|u)\b)|"
+                   r"half an idea)\b")
 # Only words may sit between "my" and "idea": "the report is broken, any idea?" points at nothing.
 POINTS_BACK = re.compile(
     r"(?i)\b(?:my|that|the|our|your)\s+(?:(?!(?:slightest|faintest|any|no)\b)[\w'-]+\s+){0,3}idea\b"
