@@ -87,7 +87,7 @@ Answers they gave on helper agents' cards, gathered from the app's decision log.
 > 
 > Oh, I see that you're mentioning now the linked notes. Why don't you think that linked notes are better? Linked notes seem to be most accurate. Keep in mind that I could leave my PC running the entire time until Wednesday, so I do believe we still have the time to build this.
 > 
-> Unfortunately, it is true that I keep not having time to talk about it with you because I keep doing family-related stuff, but I'm here now. We can talk about it a bit more now, and then, when I go to sleep in about half an hour to an hour, you can actually start implementing whatever we have so far.
+> Unfortunately, it is true that I keep not having time to talk about it with you [removed by me on 2026-12-08: family details], but I'm here now. We can talk about it a bit more now, and then, [removed by me on 2026-12-08: my daily routine], you can actually start implementing whatever we have so far.
 > 
 > How far do you think we are until we can actually start implementing? How many more questions do you think we have? To be clear, I want us to be asking as many questions as possible. I want us to be thinking about this as much as possible, but I just want to see a progress report.
 

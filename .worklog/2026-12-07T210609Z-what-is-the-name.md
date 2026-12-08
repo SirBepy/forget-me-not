@@ -2,7 +2,7 @@
 
 ## Their words
 
-> I forgot, what did we decide the name was? I I completely forgot, but I wanted to tell my wife and I remember that it was a cool name that I liked.
+> I forgot, what did we decide the name was? I I completely forgot, but [removed by me on 2026-12-08: family details] and I remember that it was a cool name that I liked.
 
 ## What I did
 

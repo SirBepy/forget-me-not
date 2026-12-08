@@ -4,7 +4,7 @@
 
 > Lets reopen the subs
 > But also talk to the subs to see what other subs should be started
-> Im about to go to sleep
+> [removed by me on 2026-12-08: my daily routine]
 > But i want you to spawn subs to do w lot of research overnight
 > Before we figure out how wed do anything 
 > I want to figure out other peoples solutions and where they fall short
