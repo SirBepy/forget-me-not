@@ -98,7 +98,8 @@ assistant's own view, never for a one-time exception.
 
 summary: at most 3 sentences on what this chat is about so far, for your next call.
 
-Most turns hold nothing worth keeping: return no notes then. That is about notes only: a reported breakage whose \ncause was seen is still listed under incidents."""
+Most turns hold nothing worth keeping: return no notes then. That is about notes only: a reported breakage whose \
+cause was seen is still listed under incidents."""
 
 _NOTE = {
     "type": "object", "required": ["title", "type", "who", "when", "why", "what", "topics", "match"],
