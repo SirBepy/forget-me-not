@@ -290,12 +290,12 @@ Both are also options of the plugin itself, under `/plugin`.
 
 ## How I steered Claude
 
-My main chat planned and handed each job to a helper agent. The full record is in [`.worklog/`](.worklog/).
+I worked through one main chat that handed each job to a helper agent. The full record is in [`.worklog/`](.worklog/).
 
 - **Research first.** Helpers studied existing tools and where they fall short before we picked a direction.
 - **Design by talking it through.** The idea I pushed for: linked notes by topic, hidden until the work touches them.
-- **Plans get challenged.** I had several agents review a plan and brought their suggestions back to myself to pick.
-- **A pass is not proof.** When our first six stories passed, I asked for harder tests, then fix rounds until they pass.
+- **Plans get challenged.** Several agents reviewed a plan, and I picked which of their suggestions to take.
+- **A pass is not proof.** When our first six stories passed, I asked for harder tests, then fix rounds for what failed.
 - **Spend with care.** No rerunning a test without a reason, and a new feature is checked by three agents first.
 
 ## Tests
