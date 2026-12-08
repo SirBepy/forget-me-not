@@ -136,8 +136,8 @@ class Upkeep(unittest.TestCase):
         secret = "hu" + "nter2pass"
         self.file(".env", f"PROXY_SERVER=svc:{secret}@proxy.corp:8080\nDB_PW_NAME={secret}x\n")
         known = redact.known_values(self.root)
-        self.assertIn(f"svc:{secret}@proxy.corp:8080", known)
-        self.assertIn(secret + "x", known)
+        self.assertTrue(f"svc:{secret}@proxy.corp:8080" in known)
+        self.assertTrue(secret + "x" in known)
 
     def test_the_same_item_under_another_leading_sentence_stays(self):
         text = "For the backend:\n- Run `make test`.\n\nFor the frontend:\n- Run `make test`.\n"

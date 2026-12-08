@@ -354,7 +354,10 @@ def _file_values(path):
     if not os.path.isfile(path):
         return []
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
+        # A byte order mark left on the first line hides its name; PowerShell 5's `>` writes UTF-16.
+        with open(path, "rb") as handle:
+            wide = handle.read(2) in (b"\xff\xfe", b"\xfe\xff")
+        with open(path, encoding="utf-16" if wide else "utf-8-sig", errors="replace") as handle:
             lines = handle.read(200_000).splitlines()
     except OSError:
         return []
