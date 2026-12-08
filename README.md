@@ -216,7 +216,8 @@ flowchart LR
 | `knowledge/archive/` | Earlier versions of notes and replaced `CLAUDE.md` lines. Never loaded on its own. | committed |
 | `knowledge/.state/` | Turns waiting to be filed, the last two turns and a short summary per session (all redacted), which notes were shown, how often each rule was broken, which commands failed and when, what broke and how it was fixed, the commands you tend to ask for, ideas you left open, how `CLAUDE.md` lines were read, changes still to propose, content hashes of guarded files, a count and cost of model calls, an error log. | ignored by its own `.gitignore` |
 | `~/.claude/forget-me-not/` (or under `CLAUDE_CONFIG_DIR`) | Your preferences for all projects, in which projects you dropped one, and the count about teammates' failures. | outside the project, ignored by its own `.gitignore` |
-| `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` | Only the line changes and the `@AGENTS.md` line described above. | yours |
+| `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` | Only the line changes and the `@AGENTS.md` line described above, and the teammate line if you accept that offer. | yours |
+| `.claude/settings.json` | Only the two keys of the teammate offer, if you accept it. | yours |
 
 It does not touch your code. The only change to settings is the teammate offer above, which Claude makes as an
 ordinary edit if you agree.
@@ -234,21 +235,21 @@ settings, no plugins and no session file. Everything sent is redacted first. The
 
 | Call | When | It receives | Model |
 |---|---|---|---|
-| Note-taker | after each turn, and at a session start for turns left unfiled | the turn, the last two, titles of notes, `CLAUDE.md` lines, failed commands and their errors, the end of the output of chained commands; for a turn that reports something broken, also the end of each command's output and the start of each file read (never `.env`, key or credential files) | `sonnet` |
+| Note-taker | after each turn, and at a session start for turns left unfiled | the turn, the last two, a short summary of the session, your name (`git config user.name`, else your login name), titles and topics of notes, `CLAUDE.md` lines, failed commands and their errors, the end of the output of chained commands; for a turn that reports something broken, also the end of each command's output and the start of each file read (never `.env`, key or credential files) | `sonnet` |
 | Reading rules | when `CLAUDE.md` has new or changed lines, or you state a preference for all projects | those lines, or that preference | `sonnet` |
 | Comparing preferences | once for each preference and project rule or decision that share words | the two | `sonnet` |
 | Clash check | only for a message that shares words or files with a rule or decision | those rules and decisions, your message, the end of Claude's last reply | `sonnet` |
 | Tidy | at a session start, after five new notes or a changed `CLAUDE.md` | note titles and reasons, `CLAUDE.md` lines | `sonnet` |
-| Judge | only for a write into the folder of a rule code cannot check | the rule and the new text | `haiku` |
+| Judge | only for a write into the folder of a rule code cannot check | the rule, the file path and the new text | `haiku` |
 | Forget | only for a message that says to forget something | the notes, private ones included, and your message | `sonnet` |
 
 `NSIT_MODEL` changes the model of all seven, `NSIT_JUDGE_MODEL` only the judge. A call that fails changes nothing,
 and rules code can check are still checked. Your own count and cost are in `knowledge/.state/calls.json`.
 
 **How much that is.** One call per turn (the note-taker), plus the others only when their condition is met. Plain
-tool calls cost nothing: the checks on them are code. With a person at the keyboard the note-taker, rule reading and
-tidy run in the background; the clash check, the judge and a forget request are waited for. In `claude -p` they run before the
-call returns.
+tool calls cost nothing: the checks on them are code. With a person at the keyboard the note-taker, the reading of
+`CLAUDE.md` lines and tidy run in the background; the clash check, the judge, a forget request, comparing preferences
+and the reading of a preference you just stated are waited for. In `claude -p` all of them are waited for.
 
 Measured on our six test stories (2 to 4 messages each, 7 December 2026): 5 to 9 plugin calls and $0.02 to $0.04
 per story, next to $0.05 to $0.10 for the chat itself on Sonnet. A Haiku chat cost $0.004 to $0.013, less than the
