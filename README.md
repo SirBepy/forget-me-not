@@ -38,8 +38,8 @@ A rule is something you told Claude, or a line of `CLAUDE.md`. Those code can ch
 "no deploys on Fridays", "never hand-edit `src/gen/`") are enforced:
 
 - Edits, shell commands (`rm`, redirects, `sed -i`, `git checkout`), project scripts and find-and-replace chains
-  that would write there, and writing MCP tools are checked before they run. Files changed some other way are found
-  when the turn ends and Claude has to tell you.
+  that would write there or run a banned command, and writing MCP tools are checked before they run. Files changed
+  some other way are found when the turn ends and Claude has to tell you.
 - A rule can hold on some weekdays or hours, or freeze only the committed files so that new ones are fine. When git
   shows that a folder a note is about was renamed, the note follows it.
 - A yes lets it through once, and the exception is written into the note. "This no longer applies" ends the rule.

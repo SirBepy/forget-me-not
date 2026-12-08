@@ -184,6 +184,14 @@ class Improve(unittest.TestCase):
         self.file("scripts/other.sh", "ls src/legacy\n")
         self.assertIsNone(self.decision(self.tool(command="sh scripts/other.sh")))
 
+    def test_a_script_that_runs_a_banned_command_is_stopped_too(self):
+        rules.mark(self.project, self.rule("No npm", keep_out=[], no_commands=["npm install"], match=["npm"]),
+                   add=("broken",))
+        self.file("scripts/setup.sh", "#!/bin/sh\nset -e\nnpm install\n")
+        self.assertEqual(self.decision(self.tool(command="sh scripts/setup.sh")), "deny")
+        self.file("scripts/notes.sh", "# npm install is banned\necho 'no npm install here'\n")
+        self.assertIsNone(self.decision(self.tool(command="sh scripts/notes.sh")))
+
     def test_a_ban_for_part_of_the_day(self):
         now = datetime.datetime.now()
         hour = lambda shift: (now + datetime.timedelta(hours=shift)).strftime("%H:%M")

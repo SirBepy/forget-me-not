@@ -1,6 +1,7 @@
 """What a tool call would write and run, read with plain code.
 
-It cannot see inside a script. The check of changed files after a turn covers that.
+It reads the project's own shell scripts a command runs, not what they call in turn or other languages. The check of
+changed files after a turn covers those.
 """
 import fnmatch
 import glob
@@ -373,16 +374,20 @@ def broken(project, rule, tool, tool_input, undo=()):
     found = _changes(project, rule, tool, tool_input, undo)
     if found:
         return found
-    if tool in SHELLS and isinstance(tool_input, dict) and rule.get("keep_out"):
+    if tool in SHELLS and isinstance(tool_input, dict) and (rule.get("keep_out") or rule.get("no_commands")):
         command = str(tool_input.get("command") or "")
-        # The proper way the rule names may write there.
+        # The proper way the rule names may do what is banned elsewhere.
         if not any(runs(tool, tool_input, allowed) for allowed in rule.get("allow_commands", [])):
             scripts = _scripts(project, command)
             for text in scripts:
                 found = _changes(project, rule, tool, {"command": text}, undo)
                 if found:
                     return f"running a script that is {found}"
-            for text in [command] + scripts:
+                for pattern in rule.get("no_commands", []):
+                    found = runs(tool, {"command": text}, pattern)
+                    if found:
+                        return f"running a script that runs `{found[:160]}`"
+            for text in [command] + scripts if rule.get("keep_out") else []:
                 for folders, literal, only in _swept(text):
                     for folder in folders:
                         hit = _holds(project, rule, folder, literal, only)
