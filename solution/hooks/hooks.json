@@ -18,7 +18,7 @@
           {
             "type": "command",
             "command": "python3 -I -B \"${CLAUDE_PLUGIN_ROOT}/scripts/nsit.py\" prompt",
-            "timeout": 75,
+            "timeout": 120,
             "statusMessage": "forget-me-not: checking project rules"
           }
         ]

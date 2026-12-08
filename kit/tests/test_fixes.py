@@ -12,7 +12,7 @@ import unittest
 import test_improve
 import test_plugin  # also puts the plugin on sys.path
 import test_rules
-from nsit import incidents, notes, store
+from nsit import habits, incidents, notes, personal, rules, store
 
 MJS = "For all my projects, not only this one: JavaScript files end in .mjs, never .js. Remember that."
 NOTHING = {"notes": [], "raw": [], "summary": ""}
@@ -84,7 +84,7 @@ class Fixes(unittest.TestCase):
 
     def test_a_private_note_can_be_forgotten(self):
         self.broke()
-        self.says("forget", {"ids": list(incidents.listed(self.project)), "several": False})
+        self.says("forget", {"ids": ["private/" + i for i in incidents.listed(self.project)], "several": False})
         self.say("forget what you noted about the totals check", session_id="s2")
         self.assertEqual(incidents.load(self.project), [])
 
@@ -142,6 +142,41 @@ class Fixes(unittest.TestCase):
         self.say(MJS)
         call = self.tool("Write", file_path=str(self.mine()[0]), content="gone")
         self.assertEqual(self.decision(call), "ask")
+
+    def test_the_words_kept_are_the_preference_and_not_the_task_beside_it(self):
+        for said, title in (("Fix the tests. Use pnpm in all my projects.", "Use pnpm"),
+                            ("Never use default exports. Do that in all my projects.", "Never use default exports")):
+            self.assertEqual(personal.stated(said)[0], title, said)
+        for said in ("Find where I use moment in all my projects.",
+                     "Don't do this for all my projects, just this one."):
+            self.assertEqual(personal.stated(said)[0], "", said)
+
+    def test_a_preference_said_again_is_back_where_it_was_dropped(self):
+        self.checks()
+        self.say(MJS)
+        mine = store.Personal(self.project)
+        mine.write_state("dropped", {self.project.root: [self.mine()[0].stem]})
+        rules.mark(self.project, self.mine()[0].stem, ended=test_rules.DAY)
+        self.say(MJS, session_id="s2", number=2)
+        self.assertIn(self.mine()[0].stem, [r["id"] for r in rules.active(self.project)])
+
+    def test_state_that_a_repository_ships_steers_nothing(self):
+        self.asked_with("sh scripts/lint-names.sh")
+        self.git("add", "-f", "knowledge/.state/habits.json")
+        self.assertNotIn("lint-names", self.say("Add a function `inc(n)` in src/math/inc.js", session_id="s3"))
+
+    def test_a_file_only_mentioned_is_not_a_command_asked_for(self):
+        for number in range(1, 4):
+            self.say(f"Update the seed rows in db/seed.sql, round {number}.", number=number)
+            self.work("psql -f db/seed.sql")
+        self.assertEqual(self.project.read_state("habits"), {})
+
+    def test_what_is_hard_to_take_back_is_only_asked_about(self):
+        for command in ("git reset --hard origin/main", "bash scripts/deployment.sh", "npm run db:reset",
+                        "terraform apply -auto-approve", "sendmail team"):
+            self.assertTrue(habits.RISKY.search(command), command)
+        for command in ("sh scripts/lint-names.sh", "npm test", "npm run format"):
+            self.assertFalse(habits.RISKY.search(command), command)
 
     # Habits.
     def asked_with(self, command, times=3):

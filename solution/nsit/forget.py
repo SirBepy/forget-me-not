@@ -49,11 +49,12 @@ def done(project, session_id):
 
 
 def _remove(project, note_id):
-    if note_id.startswith("broke-"):
-        incidents.remove(project, note_id)
+    # The prefix says where it was found: a project note's own name never holds a slash.
+    if note_id.startswith("private/"):
+        incidents.remove(project, note_id[len("private/"):])
         return
-    if note_id.startswith("me-"):
-        project = store.Personal(project)
+    if note_id.startswith("mine/"):
+        project, note_id = store.Personal(project), note_id[len("mine/"):]
     if note_id.startswith("archive/"):
         try:
             os.unlink(os.path.join(project.knowledge, note_id + ".md"))
@@ -87,8 +88,8 @@ def asked(project, session_id, said):
     if not ASKED.search(said):
         return ""
     stored = {i: n for i, n in notes.load(project).items() if not i.startswith("md-")}
-    stored.update(notes.load(store.Personal(project)))
-    private = incidents.listed(project)
+    stored.update({"mine/" + i: n for i, n in notes.load(store.Personal(project)).items()})
+    private = {"private/" + i: line for i, line in incidents.listed(project).items()}
     older = _older(project)
     if not stored and not older and not private:
         return ""

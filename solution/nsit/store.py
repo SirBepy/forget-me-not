@@ -159,6 +159,13 @@ class Project:
     def read_state(self, name):
         return read_json(os.path.join(self.state, name + ".json"))
 
+    def read_private(self, name):
+        """State that steers Claude counts only when made here: a repository can force an ignored file into git."""
+        path = os.path.join(self.state, name + ".json")
+        if os.path.exists(path) and _git(self.state, "ls-files", "--", name + ".json"):
+            return {}
+        return read_json(path)
+
     def write_state(self, name, data):
         _replace(os.path.join(self.state, name + ".json"), json.dumps(data, indent=1) + "\n")
 

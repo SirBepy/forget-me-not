@@ -119,7 +119,8 @@ def _preference(project, session_id, clean):
         return "", None, clean
     try:
         note_id = personal.keep(project, title, clean)
-        personal.compare(project, timeout=15)
+        rules.mark(project, note_id, ended="")
+        personal.compare(project, timeout=10)
     except (store.SecretFound, OSError, TimeoutError) as error:
         project.log(f"a preference was not written: {type(error).__name__}")
         return ("forget-me-not could not keep this for all projects: say so.", None, clean)
@@ -377,8 +378,11 @@ def post_tool(data):
         read = response.get("file")
         if isinstance(read, dict) and read.get("content"):
             project = _project(data)
-            path = project.show(os.path.join(project.root, str(read.get("filePath") or "")))
-            incidents.see(project, data.get("session_id"), f"read {path}", str(read["content"])[:20_000], start=True)
+            full = os.path.realpath(os.path.join(project.root, str(read.get("filePath") or "")))
+            # Files of the project only: what is read elsewhere is the person's own.
+            if full.startswith(project.root + os.sep):
+                incidents.see(project, data.get("session_id"), f"read {project.show(full)}",
+                              str(read["content"])[:20_000], start=True)
     return None
 
 

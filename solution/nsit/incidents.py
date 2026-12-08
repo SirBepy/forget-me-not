@@ -46,8 +46,8 @@ def _key(entry):
 
 
 def load(project):
-    found = project.read_state("broke").get("entries", [])
-    return [e for e in found if isinstance(e, dict)]
+    found = project.read_private("broke").get("entries", [])
+    return [e for e in found if isinstance(e, dict)] if isinstance(found, list) else []
 
 
 def _write(project, entries):
@@ -61,7 +61,8 @@ def save(project, items, day):
             continue
         entry = {key: notes.one_line(project.clean(str(item.get(key) or ""))[0])[:400]
                  .replace(redact.WITHHELD, "(value withheld)") for key in ("broke", "cause", "fix")}
-        if not entry["broke"] or not entry["cause"]:
+        # A telling word in one field and its value in another are only seen together.
+        if not entry["broke"] or not entry["cause"]                 or not redact.is_clean(" ".join(entry.values()), project.known, project.root):
             continue
         entry["day"] = day
         with project.lock():

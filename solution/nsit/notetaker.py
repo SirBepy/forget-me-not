@@ -360,7 +360,7 @@ def file_turns(project, batch, timeout):
     if answer is None and any(t.get("trace") or t.get("chains") for t in turns):
         # Output that is unclean or too much must not cost the turn its notes.
         answer = call_model(project, build_input(project, context, turns, existing, today, lines, outputs=False),
-                            timeout // 2)
+                            min(timeout // 2, 25))
     if answer is not None:
         try:
             with project.lock():

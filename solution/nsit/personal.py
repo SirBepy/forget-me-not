@@ -3,6 +3,7 @@
 They live in the person's own Claude folder, ignored by git, and are written only on explicit words, by plain code.
 In a project they are rules like any other, with one difference: a rule of the project wins over them.
 """
+import hashlib
 import re
 
 from . import capture, claudemd, model, notes, store
@@ -11,8 +12,13 @@ SCOPE = re.compile(
     r"(?i)(?<!not )(?<!n't )\b(?:for|in|across|on) (?:all|every(?: one)?|each)(?: of)? my (?:other )?(?:projects|repos|"
     r"repositories)\b|\b(?:for|in|across) every project (?:of mine|I (?:work on|have|touch))\b")
 # Without one of these a message about all the person's projects is a task, not a preference.
-WISH = re.compile(r"(?i)\b(?:never|always|remember|prefer\w*|preference|from now on|use|don'?t|do not|keep|should|must|"
+WISH = re.compile(r"(?i)\b(?:never|always|remember|prefer\w*|preference|from now on|don'?t|do not|should|must|"
                   r"i (?:want|like)|ends? in|no)\b")
+ORDER = re.compile(r"(?i)^(?:use|keep|write|name|put|avoid)\b")
+ONE_ONLY = re.compile(r"(?i)(?<!not )\b(?:just|only) (?:in |for )?(?:this|the current) (?:one|project|repo)\b|\bonly here\b")
+# "Do that in all my projects": the preference is the sentence before.
+POINTS = re.compile(r"(?i)^(?:(?:do|apply|follow|remember|keep) )?(?:that|this|it|the same)\b[\w ]{0,20}$|"
+                    r"^(?:that|this|it) (?:goes|applies|holds)\b")
 LEAD = re.compile(r"(?i)^\W*(?:(?:please|also|and|ok(?:ay)?|from now on|remember|note|save)(?: that| this)?[,:]?\s+)*")
 ONLY = re.compile(r"(?i),?\s*(?:and\s+)?not (?:only|just) (?:in |for )?this one\b")
 
@@ -27,20 +33,23 @@ PAIRS_SCHEMA = {"type": "object", "required": ["pairs"], "properties": {"pairs":
 def stated(said):
     """(the preference said for all projects, what is left of the message) or ("", the message)."""
     sentences = capture.split(said)
-    hits = [s for s in sentences if SCOPE.search(s) and not s.endswith("?")]
-    if not hits or not WISH.search(said):
-        return "", said
-    others = [s for s in sentences if s not in hits and not capture.POINTER.match(s)]
-    kept = []
-    for sentence in hits:
+    kept, taken = [], set()
+    for index, sentence in enumerate(sentences):
+        if not SCOPE.search(sentence) or sentence.endswith("?") or ONE_ONLY.search(sentence):
+            continue
         rest = LEAD.sub("", ONLY.sub("", SCOPE.sub("", LEAD.sub("", sentence)))).strip(" ,:;.-")
-        if len(rest.split()) >= 3:
+        used = {index}
+        if not rest or POINTS.search(rest):
+            before = sentences[index - 1] if index else ""
+            rest = "" if before.endswith("?") else before.rstrip(".! ")
+            used.add(index - 1)
+        wished = WISH.search(sentence) or WISH.search(rest) or ORDER.search(rest) or re.search(r"(?i)\bremember\b", said)
+        if len(rest.split()) >= 2 and wished:
             kept.append(rest)
-    if not kept:
-        # "Never use default exports. Do that in all my projects."
-        kept, others = [s.rstrip(".! ") for s in others if not s.endswith("?")], []
+            taken |= used
     if not kept:
         return "", said
+    others = [s for i, s in enumerate(sentences) if i not in taken and not capture.POINTER.match(s)]
     title = ". ".join(kept)[:200]
     return title[0].upper() + title[1:], " ".join(others)
 
@@ -60,6 +69,11 @@ def keep(project, title, quote, timeout=15):
                 "said_on": today, "why": "your own preference for all your projects", "quote": quote[:400],
                 "match": sorted(notes.words(title) - notes.GENERIC)[:10]}
         notes.save(mine, note, note_id)
+        # Said again, it is back in a project that had dropped it.
+        dropped = mine.read_state("dropped")
+        if note_id in dropped.get(project.root, []):
+            dropped[project.root].remove(note_id)
+            mine.write_state("dropped", dropped)
     checks = claudemd.read(project, [title], timeout)
     if checks and checks[0].get("rule"):
         for key in (*notes.CHECK_LISTS, *notes.UNTIL, *notes.HOURS, "folders", "only_existing"):
@@ -85,6 +99,12 @@ def _project_says(project):
     return own + claudemd.rules(project)
 
 
+def _pair(preference, other):
+    """The words are part of the key: a reworded rule is compared again."""
+    words = f"{preference.get('title')}\n{other.get('title')}".encode("utf-8", "replace")
+    return f"{preference['id']}|{other['id']}|{hashlib.sha1(words).hexdigest()[:8]}"
+
+
 def rules(project):
     """The preferences in force here, shaped like rules. `against` names what of the project's wins over one."""
     mine = store.Personal(project)
@@ -92,7 +112,7 @@ def rules(project):
     if not found:
         return []
     dropped = mine.read_state("dropped").get(project.root, [])
-    pairs = project.read_state("personal-pairs")
+    pairs = project.read_private("personal-pairs")
     theirs = _project_says(project)
     out = []
     for note_id, note in found.items():
@@ -101,9 +121,9 @@ def rules(project):
         subject = _subject(note)
         overlapping = [o for o in theirs if subject & _subject(o)]
         note["personal"] = True
-        note["against"] = next((o.get("title", "") for o in overlapping if pairs.get(f"{note_id}|{o['id']}")), "")
+        note["against"] = next((o.get("title", "") for o in overlapping if pairs.get(_pair(note, o))), "")
         # Until a pair is compared, it only reminds.
-        note["unsure"] = any(f"{note_id}|{o['id']}" not in pairs for o in overlapping)
+        note["unsure"] = any(_pair(note, o) not in pairs for o in overlapping)
         out.append(note)
     return out
 
@@ -113,9 +133,9 @@ def compare(project, timeout=20):
     mine = [n for n in notes.load(store.Personal(project)).values() if n.get("status") == "noted"]
     if not mine:
         return
-    seen = project.read_state("personal-pairs")
+    seen = project.read_private("personal-pairs")
     new = [(p, o) for p in mine for o in _project_says(project)
-           if _subject(p) & _subject(o) and f"{p['id']}|{o['id']}" not in seen][:12]
+           if _subject(p) & _subject(o) and _pair(p, o) not in seen][:12]
     if not new:
         return
     text = "\n".join(f"{n}. Preference: {p.get('title')}\n   Project: {o.get('title')}"
@@ -128,7 +148,7 @@ def compare(project, timeout=20):
         seen = project.read_state("personal-pairs")
         for number, (p, o) in enumerate(new, 1):
             if number in verdicts:
-                seen[f"{p['id']}|{o['id']}"] = verdicts[number]
+                seen[_pair(p, o)] = verdicts[number]
         project.write_state("personal-pairs", seen)
 
 

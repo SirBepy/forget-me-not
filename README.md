@@ -88,9 +88,11 @@ should follow; no answer means the project's. Until the two have been compared, 
 
 ### Habits
 
-When you name a command in a request and it works, code counts it with the words and folders of the request. The
+When you write a command out in a request and it works, code counts it with the words and folders of the request. The
 third time, the next request like it gets the command run too, and Claude says so. A "no" drops the habit. A push,
-deploy, delete or send is never run this way: Claude asks. Habits stay on your machine.
+deploy, delete, send, or anything else hard to take back or reaching past your machine (`git`, `docker`, `curl`,
+`terraform`, a migration) is never run this way: Claude asks. Habits stay on your machine, and a copy of them
+committed to a repository is ignored.
 
 ### AGENTS.md
 
