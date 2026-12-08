@@ -55,7 +55,8 @@ For a note of type rule also say what a program can check, from the person's wor
 "release", "git push --force"); a preference such as "use X" is not a ban
 - allow_commands: the proper way the person named instead
 - days: weekdays the rule is limited to
-- only_existing: true when only files already there or committed are frozen and adding new ones is wanted
+- only_existing: true when only files already there or committed are frozen and adding new ones is wanted; false \
+when adding files is banned or waits on something too
 - ban_from, ban_until: HH:MM, only when the ban holds for part of a day: the hours it is BANNED ("before noon is \
 fine" is ban_from 12:00). When the person says it holds all day again, give ban_from 00:00
 - broken_before: true when the person says this has already been broken and must not happen again
@@ -105,7 +106,8 @@ Most turns hold nothing worth keeping: return no notes then. That is about notes
 cause was seen is still listed under incidents."""
 
 _NOTE = {
-    "type": "object", "required": ["title", "type", "who", "when", "why", "what", "topics", "match"],
+    # An optional only_existing gets skipped, and then "add a new numbered file" blocks the new file.
+    "type": "object", "required": ["title", "type", "who", "when", "why", "what", "topics", "match", "only_existing"],
     "properties": {"id": model.STRING, "title": model.STRING, "type": {"enum": ["decision", "rule", "fact"]},
                    "who": model.STRING, "when": model.STRING, "why": model.STRING, "what": model.STRING,
                    "quote": model.STRING, "topics": model.STRINGS, "folders": model.STRINGS, "match": model.STRINGS,

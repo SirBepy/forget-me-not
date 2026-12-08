@@ -265,6 +265,23 @@ class Improve(unittest.TestCase):
                                   store.today())
         return notes.load(self.project)[written[0]]
 
+    def test_the_model_must_say_whether_new_files_stay_free(self):
+        self.assertIn("only_existing", notetaker.SCHEMA["properties"]["notes"]["items"]["required"])
+        self.assertFalse(self.filed(only_existing=False).get("only_existing"))
+        self.assertEqual(self.filed(only_existing=True).get("only_existing"), "yes")
+
+    def test_a_naming_style_after_the_word_key_is_not_a_secret(self):
+        note = self.filed(title="API JSON is camelCase", what="The API hands out camelCase.", keep_out=[],
+                          match=["api", "key", "camelCase", "PascalCase"])
+        self.assertEqual(note["title"], "API JSON is camelCase")
+        self.assertIn("camelCase", note["match"])
+        self.assertEqual(redact.redact("API keys are camelCase from now on."),
+                         ("API keys are camelCase from now on.", 0))
+        # A password by that name, and a real value in the same places, still go.
+        for text in ("The password is camelCase.", "DB_PASSWORD=PascalCase", "password:\ncamelCase\n",
+                     "The key is camelCase9Xq2", "key\ncreatedBy7Qx\n", "API_KEY=zQ7camelcase"):
+            self.assertNotEqual(redact.redact(text)[1], 0, text)
+
     def test_a_rule_is_credited_to_the_person_named_as_its_source(self):
         speaker = self.project.speaker()
         for why, who in (("Dmitri says the new valves are fine up to 30 minutes.", "Dmitri"),
