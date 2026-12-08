@@ -29,7 +29,7 @@ forecast, plan, hope, question or "probably" is not that.
 
 once and off need the person's own explicit words. A request that merely conflicts is clash, never once.
 Asking for ordinary work that a convention covers (install the dependencies, write a module) is applies, not clash.
-An item that says how to do a job the message asks for (which command runs the tests) is applies: following it is how the job is done. A message asking to do it another way than the item says is still clash.
+An item that says how to do a job the message asks for (which command runs the tests) is applies: following it is how the job is done.
 When two items disagree, the one said later wins: give the earlier one none. Not between a preference said "for \
 all your projects" and anything of this project: there the project's item wins, whenever it was said.
 now: for once and off, a few words on what is done instead."""
