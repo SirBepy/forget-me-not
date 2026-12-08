@@ -44,8 +44,8 @@ Confirm the marketplace and pick a scope. On an older version, use two steps:
 | Python 3.9 or later, as `python3` | standard library only, nothing to `pip install` |
 | Git | optional |
 
-There is nothing to set up: work as usual, and a `knowledge/` folder appears in your project once something is worth
-keeping.
+There is nothing to set up: work as usual. A `knowledge/` folder appears in your project at your first message, and
+notes are added once something is worth keeping.
 
 **For teammates.** Claude Code never installs a plugin on its own. Once a shared project (one with a git remote) has
 notes, the plugin offers, one time and only with you at the keyboard, to add itself to `.claude/settings.json` and one
@@ -111,8 +111,8 @@ A rule is something you told Claude, or a line of `CLAUDE.md`. Those code can ch
 <details>
 <summary><b>What broke</b></summary>
 
-For a message that reports something broken ("the totals check fails"), code keeps the redacted end of each command's
-output and the start of each file read while Claude works on it, and the note-taker writes down what broke, the cause
+For a message that reports something broken ("the totals check fails"), code keeps the redacted start and end of each
+command's output and the start of each file read while Claude works on it, and the note-taker writes down what broke, the cause
 and the fix. The wrong value or name is kept, since without it the note is of little use. These notes stay in
 `knowledge/.state/`, which git ignores, and are shown when a later session starts. `.env`, key and credential files are
 never kept, and secrets are removed as everywhere else.
@@ -138,7 +138,8 @@ should follow; no answer means the project's. Until the two have been compared, 
 When you write a command out in a request and it works, code counts it with the words and folders of the request. The
 third time, the next request like it gets the command run too, and Claude says so. A "no" drops the habit. A push,
 deploy, delete, send, or anything else hard to take back or reaching past your machine (`git`, `docker`, `curl`,
-`terraform`, a migration) is never run this way: Claude asks. Habits stay on your machine, and a copy of them
+`terraform`, a migration) is never run this way: Claude asks. Code judges this by a list of such words, so a command
+whose danger is not in its words can slip through. Habits stay on your machine, and a copy of them
 committed to a repository is ignored.
 
 "Same again" works from the first time: a later request that says "again" and names something those commands do is
@@ -167,8 +168,9 @@ you are asked once whether to always read it. A yes, or saying "always read AGEN
 <details>
 <summary><b>Forgetting</b></summary>
 
-"Forget the ..." deletes the matching note, its earlier versions and the plugin's working copies. When your words
-fit several different notes, you are asked which. Git history and Claude Code's chat records keep their copies.
+"Forget the ..." deletes the matching note, its earlier versions and the plugin's working copies, which includes
+every open idea, habit and failed command it was counting. Your own files in `knowledge/archive/` are left alone.
+When your words fit several different notes, you are asked which. Git history and Claude Code's chat records keep their copies.
 
 </details>
 
@@ -182,10 +184,10 @@ A line is changed when:
 - you said something that makes it wrong ("we moved to pnpm")
 
 With you at the keyboard, Claude says what is out of date and makes an ordinary edit, so Claude Code's own prompt
-is your yes. In `claude -p`, where nobody can answer, the change is made directly, except that a line which blocks
+is your yes (unless your permission mode accepts edits by itself). In `claude -p`, where nobody can answer, the change is made directly, except that a line which blocks
 actions or has an end condition is only changed on code proof or when you called it off. Every replaced or removed
 line is kept in `knowledge/archive/CLAUDE-md.md`, which is never loaded on its own. A sentence that runs over
-several lines is not reworded or removed directly: you are asked.
+several lines is not removed directly, or reworded from what you said: you are asked.
 
 </details>
 
@@ -226,7 +228,8 @@ ordinary edit if you agree.
 inside a work commit. A leading ticket id of your commit message (`ABC-12`, `#34`) is repeated. Only the plugin's
 own files under `knowledge/` are staged, on the current branch, and your commit hooks run as usual. Nothing is
 committed during a rebase, merge, cherry-pick or revert, on a detached HEAD, before an amend, or without git.
-Nothing is pushed or fetched.
+The notes commit is made just before Claude's own commit, so it stays even if you then refuse that one. Nothing is
+pushed or fetched.
 
 ## Model and network calls
 
@@ -235,11 +238,11 @@ settings, no plugins and no session file. Everything sent is redacted first. The
 
 | Call | When | It receives | Model |
 |---|---|---|---|
-| Note-taker | after each turn, and at a session start for turns left unfiled | the turn, the last two, a short summary of the session, your name (`git config user.name`, else your login name), titles and topics of notes, `CLAUDE.md` lines, failed commands and their errors, the end of the output of chained commands; for a turn that reports something broken, also the end of each command's output and the start of each file read (never `.env`, key or credential files) | `sonnet` |
+| Note-taker | after each turn, and at a session start for turns left unfiled | the turn, the last two, a short summary of the session, your name (`git config user.name`, else your login name), titles and topics of notes, `CLAUDE.md` lines, failed commands and their errors, the end of the output of chained commands; for a turn that reports something broken, also the start and end of each command's output and the start of each file read (never `.env`, key or credential files), and an open idea your message points back to | `sonnet` |
 | Reading rules | when `CLAUDE.md` has new or changed lines, or you state a preference for all projects | those lines, or that preference | `sonnet` |
 | Comparing preferences | once for each preference and project rule or decision that share words | the two | `sonnet` |
-| Clash check | only for a message that shares words or files with a rule or decision | those rules and decisions, your message, the end of Claude's last reply | `sonnet` |
-| Tidy | at a session start, after five new notes or a changed `CLAUDE.md` | note titles and reasons, `CLAUDE.md` lines | `sonnet` |
+| Clash check | for a message that shares words or files with a rule, decision or fact, and for any message while a rule for today's weekday, a rule with an unproven end or a question to you is open | those notes, your message, the end of Claude's last reply | `sonnet` |
+| Tidy | at a session start, after five new notes or a changed `CLAUDE.md` | note titles and reasons, who said them and when, `CLAUDE.md` lines | `sonnet` |
 | Judge | only for a write into the folder of a rule code cannot check | the rule, the file path and the new text | `haiku` |
 | Forget | only for a message that says to forget something | the notes, private ones included, and your message | `sonnet` |
 
@@ -249,7 +252,8 @@ and rules code can check are still checked. Your own count and cost are in `know
 **How much that is.** One call per turn (the note-taker), plus the others only when their condition is met. Plain
 tool calls cost nothing: the checks on them are code. With a person at the keyboard the note-taker, the reading of
 `CLAUDE.md` lines and tidy run in the background; the clash check, the judge, a forget request, comparing preferences
-and the reading of a preference you just stated are waited for. In `claude -p` all of them are waited for.
+and the reading of a preference you just stated are waited for, as is the reading of `CLAUDE.md` when only a few lines
+are new. In `claude -p` all of them are waited for.
 
 Measured on our six test stories (2 to 4 messages each, 7 December 2026): 5 to 9 plugin calls and $0.02 to $0.04
 per story, next to $0.05 to $0.10 for the chat itself on Sonnet. A Haiku chat cost $0.004 to $0.013, less than the
@@ -263,9 +267,11 @@ Plain code scans everything before it is written or sent:
 - whatever follows "password is" or `DB_PASSWORD=`, and key-like values after "token:", `API_KEY=` and the like
 - long random strings, and letter-and-digit values in a sentence that talks about a key or password
 - every value in the project's `.env*`, key and credential files and in secret-named environment variables, except
-  ordinary settings: a port, a mode, a region or a host name, judged by the setting's name and the value's shape
+  ordinary settings: a port, a mode, a region or a host name, judged by the setting's name and the value's shape, and
+  a plain lower-case word (`sqlite`) under a name that does not speak of a key, token or password
 
-A match drops the whole sentence; nothing is masked. A decision lost this way leaves
+A match drops the whole sentence. The one exception: in the command output and errors the plugin keeps, a known value
+is first replaced by `[withheld]`. A decision lost this way leaves
 "Decision about <topic>, value withheld".
 
 **This is not perfect.** A secret that is an ordinary word, said without any telling word, cannot be told apart from
@@ -277,13 +283,15 @@ with or without this plugin.
 
 | Setting | Default | Values |
 |---|---|---|
-| Where the knowledge is kept (`NSIT_KNOWLEDGE_DIR`) | `knowledge` | a folder; an absolute path outside the project gets one subfolder per project |
+| Where the knowledge is kept (`NSIT_KNOWLEDGE_DIR`) | `knowledge` | a folder; an absolute path outside the project gets one subfolder per project folder name |
 | When the notes are committed (`NSIT_COMMIT_NOTES`) | `with-commits` | `with-commits`: just before Claude commits work. `every-change`: after each filing. `off`: never |
 
 Both are also options of the plugin itself, under `/plugin`.
 
 ## Limits
 
+- If the knowledge folder is a link that leads outside the project and git does not show that you made it yourself
+  (the link is committed, or there is no git), the plugin stays off there.
 - The rule checks read commands as text. They catch ordinary work, not someone trying to get around them.
 - Notes live on the branch you are on. A separate branch for the knowledge is planned, not built.
 - There are no slash commands to list, end or pause rules. Say it to Claude, or edit the note.
