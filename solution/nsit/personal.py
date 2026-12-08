@@ -28,7 +28,7 @@ ONE_ONLY = re.compile(r"(?i)(?<!not )\b(?:just|only) (?:in |for )?(?:this|the cu
 POINTS = re.compile(r"(?i)^(?:(?:do|apply|follow|remember|keep) )?(?:that|this|it|the same)"
                     r"(?: (?:in mind|rule|thing|way|going forward))*$|"
                     r"^(?:that|this|it) (?:goes|applies|holds|should (?:be the case|apply|hold))\b")
-LEAD = re.compile(r"(?i)^\W*(?:(?:please|also|and|so|ok(?:ay)?|from now on|remember|note|save)(?: that| this)?[,:]?\s+)*")
+LEAD = re.compile(r"(?i)^\W*(?:(?:please|also|and|so(?! (?:far|that|long)\b)|ok(?:ay)?|from now on|remember|note|save)(?: that| this)?[,:]?\s+)*")
 ONLY = re.compile(r"(?i),?\s*(?:and\s+)?not (?:only|just) (?:in |for )?(?:this one|here)\b")
 
 PAIRS_SYSTEM = """Each numbered pair holds a person's own preference, meant for all their projects, and something \

@@ -349,6 +349,7 @@ class Fixes(unittest.TestCase):
             self.assertEqual(personal.stated(said)[0], "", said)
         for said in ("Answer in short sentences in all my projects.", "OK so for all my projects: answer briefly!"):
             self.assertNotEqual(personal.stated(said)[0], "", said)
+        self.assertTrue(personal.stated("So far in all my projects I always used npm.")[0].startswith("So far"))
 
     def test_ordinary_requests_report_nothing_broken_and_float_no_idea(self):
         for said in ("we're not building a mobile app", "make sure the migration won't run twice",
