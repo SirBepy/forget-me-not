@@ -270,6 +270,13 @@ class Improve(unittest.TestCase):
         self.assertFalse(self.filed(only_existing=False).get("only_existing"))
         self.assertEqual(self.filed(only_existing=True).get("only_existing"), "yes")
 
+    def test_a_flag_on_a_note_that_froze_nothing_does_not_narrow_a_later_freeze(self):
+        self.filed(keep_out=[], only_existing=True)
+        first = next(iter(notes.load(self.project)))
+        note = self.filed(id=first, only_existing=False)
+        self.assertEqual(note["keep_out"], ["src/cart"])
+        self.assertFalse(note.get("only_existing"))
+
     def test_a_naming_style_after_the_word_key_is_not_a_secret(self):
         note = self.filed(title="API JSON is camelCase", what="The API hands out camelCase.", keep_out=[],
                           match=["api", "key", "camelCase", "PascalCase"])

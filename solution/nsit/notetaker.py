@@ -231,7 +231,8 @@ def _checks(project, note, item, old):
     note["judge"] = "yes" if item.get("judge") is True else old.get("judge", "")
     # A freeze in force is not narrowed to the committed files by a later rewording.
     narrow = item.get("only_existing") is True and (not old.get("keep_out") or old.get("only_existing"))
-    note["only_existing"] = "yes" if narrow else old.get("only_existing", "")
+    # On a note that froze nothing the flag means nothing, so a later freeze does not inherit it.
+    note["only_existing"] = "yes" if narrow else old.get("keep_out") and old.get("only_existing") or ""
     for key in notes.HOURS:
         note[key] = notes.hour(item.get(key)) or old.get(key, "")
     if note["ban_from"] == "00:00" and not notes.hour(item.get("ban_until")):
