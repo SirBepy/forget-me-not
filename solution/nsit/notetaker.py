@@ -244,6 +244,13 @@ def apply(project, answer, turns, today):
                     said_by=speaker, said_on=said_on,
                     links=[link for link in clean["links"] if link in existing and link != note_id])
         _checks(project, note, item, old)
+        if old.get("status") != "raw":
+            # "Why did this change?" needs the old reason, and the archive is never loaded.
+            past = list(old.get("history") or [])
+            if old and old.get("title") != note["title"]:
+                past.append(f'Before {said_on} it was "{old.get("title")}"'
+                            + (f", because {old['why']}" if old.get("why") else ""))
+            note["history"] = past
         # A raw note and the model's note about the same words are one note, updated in place.
         if not note_id:
             note_id = next((t["raw"] for t in turns if t.get("raw") in merged and t["raw"] not in used

@@ -215,6 +215,13 @@ class Improve(unittest.TestCase):
         self.assertEqual(note.get("until_branch"), "feature/new-cart")
         self.assertFalse(note.get("until_other"))
 
+    def test_a_changed_decision_still_tells_the_old_reason(self):
+        first = self.filed(title="Exports use semicolons", why="The Lyon spreadsheet needs them")
+        notes.amend(self.project, first["id"], "Noted on the way.")
+        note = self.filed(id=first["id"], title="Exports use commas", why="Everyone moved to Numbers")
+        self.assertIn("because The Lyon spreadsheet needs them", note["body"])
+        self.assertIn("Noted on the way.", note["body"])
+
     def test_a_rule_broken_before_is_stopped_the_next_time(self):
         self.filed(broken_before=True)
         self.assertEqual(self.decision(self.tool(command="rm src/cart/a.js")), "deny")
