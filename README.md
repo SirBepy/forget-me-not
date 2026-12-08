@@ -94,6 +94,15 @@ deploy, delete, send, or anything else hard to take back or reaching past your m
 `terraform`, a migration) is never run this way: Claude asks. Habits stay on your machine, and a copy of them
 committed to a repository is ignored.
 
+"Same again" works from the first time: a later request that says "again" and names something those commands do is
+told which commands you wrote out last time. Commands that look hard to take back are left out.
+
+### Ideas left open
+
+Something you only wondered about ("maybe every date should go through one function") makes no note, since nothing
+was decided. Code keeps the sentence in `knowledge/.state/`. When a later message points back to it ("that date
+function I floated, let's do it"), Claude is shown the sentence, and the decision is then written with its names.
+
 ### AGENTS.md
 
 Its lines count as rules when Claude reads the file: there is no `CLAUDE.md`, or `CLAUDE.md` imports it. Otherwise
@@ -125,7 +134,7 @@ several lines is not reworded or removed directly: you are asked.
 |---|---|---|
 | `knowledge/*.md` | One note per file, with `[[links]]`. Open the folder in Obsidian to see the graph. | committed |
 | `knowledge/archive/` | Earlier versions of notes and replaced `CLAUDE.md` lines. Never loaded on its own. | committed |
-| `knowledge/.state/` | Turns waiting to be filed, the last two turns and a short summary per session (all redacted), which notes were shown, how often each rule was broken, which commands failed and when, what broke and how it was fixed, the commands you tend to ask for, how `CLAUDE.md` lines were read, changes still to propose, content hashes of guarded files, a count and cost of model calls, an error log. | ignored by its own `.gitignore` |
+| `knowledge/.state/` | Turns waiting to be filed, the last two turns and a short summary per session (all redacted), which notes were shown, how often each rule was broken, which commands failed and when, what broke and how it was fixed, the commands you tend to ask for, ideas you left open, how `CLAUDE.md` lines were read, changes still to propose, content hashes of guarded files, a count and cost of model calls, an error log. | ignored by its own `.gitignore` |
 | `~/.claude/forget-me-not/` (or under `CLAUDE_CONFIG_DIR`) | Your preferences for all projects, in which projects you dropped one, and the count about teammates' failures. | outside the project, ignored by its own `.gitignore` |
 | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` | Only the line changes and the `@AGENTS.md` line described above. | yours |
 

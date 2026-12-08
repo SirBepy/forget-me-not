@@ -5,7 +5,7 @@ import datetime
 import re
 import time
 
-from . import (claudemd, commits, ends, incidents, lessons, model, notes, redact, rules, store, tidy,
+from . import (claudemd, commits, ends, ideas, incidents, lessons, model, notes, redact, rules, store, tidy,
                upkeep)
 
 CLAIM_SECONDS = 150
@@ -64,6 +64,8 @@ then give folders
 until_branch: the branch whose merge ends it (always this one when the end is a branch or a piece of work being \
 merged); until_gone: the path whose removal ends it; until_other: any other end condition, in words. Give an end \
 only when the person gave one: never invent one such as "until the team changes it"
+
+A "Floated earlier" line under a turn is what the person had only wondered about before. Keep nothing of it unless this turn confirms it. When it does, write the decision with the exact names from that line (functions, files) in title and what, both reasons in why, and match words for every place it will show up, taking words from its reason too (for a choice about time zones: time, schedule, report, calendar).
 
 An allowance for one time only, or an answer to "still want to?", is not a rule or a decision: the plugin records \
 those itself. Never reopen a note marked ended unless the person states the rule again. Do not repeat a line that \
@@ -161,6 +163,7 @@ def build_input(project, session, turns, existing, today, written=(), outputs=Tr
     for turn in turns:
         parts += [f"--- said on {turn.get('day', today)}", f"Person: {turn.get('prompt', '')[:6000]}",
                   f"Assistant: {turn.get('answer', '')[:3000]}"]
+        parts += [f"Floated earlier: {line}" for line in turn.get("floated", [])]
     fixes = [f for t in turns for f in t.get("fixes", [])]
     if fixes:
         parts += ["", "Commands that failed and then worked:"]
@@ -297,6 +300,9 @@ def apply(project, answer, turns, today):
     lessons.save_hidden(project, answer.get("hidden") or [], turns, speaker, said_on)
     if any(t.get("broke") for t in turns):
         incidents.save(project, answer.get("incidents") or [], said_on)
+    ideas.decided(project, [line for t in turns for line in t.get("floated", [])],
+                  [f"{n.get('title')} {n.get('what')}" for n in answer.get("notes", []) if isinstance(n, dict)]
+                  if written else [])
     raw_ids = {t.get("raw") for t in turns if t.get("raw")}
     for verdict in verdicts:
         note_id = verdict.get("id")

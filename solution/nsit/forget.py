@@ -7,7 +7,7 @@ import glob
 import os
 import re
 
-from . import incidents, model, notes, store
+from . import ideas, incidents, model, notes, store
 
 # "Forget the ..." at the start of a sentence. Not "don't forget to", "forget it" or "forget about that".
 ASKED = re.compile(
@@ -50,6 +50,9 @@ def done(project, session_id):
 
 def _remove(project, note_id):
     # The prefix says where it was found: a project note's own name never holds a slash.
+    if note_id.startswith("idea/"):
+        ideas.remove(project, note_id[len("idea/"):])
+        return
     if note_id.startswith("private/"):
         incidents.remove(project, note_id[len("private/"):])
         return
@@ -76,7 +79,7 @@ def scrub(project):
             session.update(pending=[], recent=[], summary="", last_answer="", ran=[], failed=[], shown=[],
                            last_raw=None)
             project.write_session(session_id, session)
-        for name in ("commands.json", "proposals.json", "habits.json", "log.txt"):
+        for name in ("commands.json", "proposals.json", "habits.json", "ideas.json", "log.txt"):
             try:
                 os.unlink(os.path.join(project.state, name))
             except OSError:
@@ -90,6 +93,7 @@ def asked(project, session_id, said):
     stored = {i: n for i, n in notes.load(project).items() if not i.startswith("md-")}
     stored.update({"mine/" + i: n for i, n in notes.load(store.Personal(project)).items()})
     private = {"private/" + i: line for i, line in incidents.listed(project).items()}
+    private.update({"idea/" + i: line for i, line in ideas.listed(project).items()})
     older = _older(project)
     if not stored and not older and not private:
         return ""

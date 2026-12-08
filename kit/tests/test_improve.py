@@ -8,7 +8,7 @@ from unittest import mock
 
 import test_plugin  # also puts the plugin on sys.path
 import test_rules
-from nsit import actions, capture, claudemd, notes, notetaker, redact, rules, store, upkeep
+from nsit import actions, capture, claudemd, forget, ideas, notes, notetaker, redact, rules, store, upkeep
 
 BORROWED = ("setUp", "hook", "context", "kept", "says", "run_hook", "rule", "file", "git", "tool", "decision", "say")
 
@@ -388,6 +388,78 @@ class Improve(unittest.TestCase):
         self.assertEqual(self.decision(self.tool(command="pytest")), "deny")
         self.file("new_module.py", "ab\n")
         self.assertIsNone(self.decision(self.tool(command="pytest")))
+
+    # Ideas left open, and "the same again".
+    IDEA = ("I've been wondering whether all money formatting should go through one helper, formatMoney in "
+            "src/lib/money.js. Not sure yet.")
+
+    def float_(self):
+        self.says("notes", {"notes": [], "raw": [], "summary": "money"})
+        self.say(self.IDEA)
+        self.stop()
+        self.assertEqual(len(ideas.load(self.project)), 1)
+        self.assertEqual(notes.load(self.project), {})
+
+    def test_an_idea_left_open_comes_back_only_when_pointed_at(self):
+        self.float_()
+        self.assertNotIn("formatMoney", self.say("Show the total on the money page.", session_id="s2"))
+        for quiet in ("I have no idea why money formatting broke.", "The money formatting is odd, any idea?",
+                      "I don't have the slightest idea about money formatting.", "The money box is floated left."):
+            self.assertNotIn("formatMoney", self.say(quiet, session_id="s2b"), quiet)
+        told = self.say("Remember my money-formatting idea? Yes, we're doing it that way.", session_id="s3")
+        self.assertIn("formatMoney", told)
+        self.assertIn("without deciding", told)
+        self.says("notes", {"raw": [], "summary": "money", "notes": [{
+            "title": "Format all money with formatMoney in src/lib/money.js", "type": "decision", "who": "Noor",
+            "when": store.today(), "why": "tickets about the euro sign", "what": "Money formatting goes through it.",
+            "topics": ["money"], "match": ["money", "euro"]}]})
+        pathlib.Path(self.fake, "notes.sent").unlink()
+        self.stop(session_id="s3")
+        self.assertIn("Floated earlier", pathlib.Path(self.fake, "notes.sent").read_text())
+        self.assertEqual(ideas.load(self.project), [])
+
+    def test_an_idea_can_be_forgotten(self):
+        self.float_()
+        key = next(iter(ideas.listed(self.project)))
+        self.says("forget", {"ids": [f"idea/{key}"], "several": False})
+        self.assertIn("deleted", self.say("Forget the money formatting thought.", session_id="s2"))
+        self.assertEqual(ideas.load(self.project), [])
+
+    def test_forgetting_anything_drops_the_ideas_too(self):
+        self.float_()
+        forget.scrub(self.project)
+        self.assertEqual(ideas.load(self.project), [])
+
+    def test_an_idea_survives_a_note_that_only_shares_its_subject(self):
+        ideas.keep(self.project, "Maybe the invoices report should group everything by customer region.", "Ana",
+                   ago(0))
+        line = ideas.pointed_at(self.project, "About my invoices idea, not yet.")
+        self.assertEqual(len(line), 1)
+        ideas.decided(self.project, line, ["The invoices report is always in UTC"])
+        self.assertEqual(len(ideas.load(self.project)), 1)
+
+    def test_a_secret_or_a_question_is_not_kept_as_an_idea(self):
+        ideas.keep(self.project, "Maybe the staging server password = [withheld] should move into the vault soon.",
+                   "Ana", ago(0))
+        ideas.keep(self.project, "What if we cached the exchange rates for a whole day instead?", "Ana", ago(0))
+        ideas.keep(self.project, "Maybe later then.", "Ana", ago(0))
+        ideas.keep(self.project, "We could not reach the billing server from the office yesterday.", "Ana", ago(0))
+        self.assertEqual(ideas.load(self.project), [])
+
+    def test_the_same_again_names_the_commands_written_out_last_time(self):
+        self.say("Please run sh scripts/lint.sh and python3 tests/run.py. Results?")
+        self.work("sh scripts/lint.sh")
+        self.work("python3 tests/run.py")
+        told = self.say("Same three again, build, lint, tests. Results?", session_id="s2")
+        self.assertIn("`sh scripts/lint.sh`, `python3 tests/run.py`", told)
+        for quiet in ("Why did lint fail again?", "Don't run the lint again.", "The coffee machine broke again.",
+                      "Lint is failing again.", "I'm seeing it again.", "Lint the file."):
+            self.assertNotIn("wrote commands out", self.say(quiet, session_id="s3"), quiet)
+
+    def test_the_same_again_leaves_out_what_is_hard_to_take_back(self):
+        self.say("Run sh scripts/deploy.sh for the release.")
+        self.work("sh scripts/deploy.sh")
+        self.assertNotIn("wrote commands out", self.say("Deploy once more.", session_id="s2"))
 
 
 if __name__ == "__main__":

@@ -13,12 +13,19 @@ TIMES, KEEP_TIMES, KEEP_HABITS = 3, 5, 20
 # Hard to take back, or reaching past this machine: never followed without a yes.
 RISKY = re.compile(
     r"(?i)(?<![a-z])(?:push\w*|deploy\w*|publish\w*|releas\w*|ship|delet\w*|destroy\w*|drop\w*|rm|rmdir|remov\w*|prune|"
-    r"purge|wipe|reset|clean\w*|send\w*|e?-?mail\w*|notify|migrat\w*|seed\w*|prod|production|apply|merge|rebase|force|"
+    r"purge|wipe|reset|flush\w*|roll-?back\w*|charg\w*|refund\w*|revok\w*|clean\w*|send\w*|e?-?mail\w*|notify|migrat\w*|seed\w*|prod|production|apply|merge|rebase|force|"
     r"upload\w*|sync|rsync|curl|wget|ssh|scp|sftp|ftp|sudo|kill\w*|truncate|dd|git|gh|terraform|kubectl|helm|docker|aws|az|"
     r"gcloud|gsutil|psql|mysql|vercel|netlify|fly|flyctl|heroku|firebase)"
     r"(?![a-z])")
 NO = re.compile(r"(?i)^\W*(?:no|nope)\b|\b(?:don'?t|do not|stop|no need to|never)\s+(?:\w+\s+)?(?:run|running|do|doing)\b")
 SKIP_WORDS = frozenset("then also run after please tell one line returns return".split())
+# "Same three again, build, lint, tests": the person means what they wrote out last time.
+AGAIN = re.compile(r"(?i)\b(?:again|once more|same as (?:before|last time)|like last time)\b")
+# "Lint is failing again" reports trouble; it does not ask for the same run.
+TROUBLE = re.compile(r"(?i)\b(?:why|fail(?:s|ed|ing|ure)?|broke\w*|breaks|errors?|crash\w*|skip)\b")
+# Words of a command that name how it is started, not what it does.
+LAUNCHERS = frozenset("sh bash python python3 py node js ts mjs scripts script run npm pnpm yarn npx uv src bin "
+                      "tools make all".split())
 
 
 def _load(project):
@@ -111,3 +118,24 @@ def at_prompt(project, said):
         return (f"{fact} It is their habit: run it too once the work is done, and say in your reply that you did. If "
                 "they say no, leave it and it is dropped.", command)
     return "", ""
+
+
+def again(project, said):
+    """What to tell Claude when a request says "again" about the commands written out the last time."""
+    if not AGAIN.search(said) or NO.search(said) or TROUBLE.search(said):
+        return ""
+    habits = _load(project)
+    if not habits or any(command in said for command in habits):
+        return ""
+    # `seen` puts the latest command last, so the last entry carries the latest turn.
+    last = list(habits.values())[-1]["times"][-1].get("turn")
+    found = [command for command, habit in habits.items()
+             if habit["times"][-1].get("turn") == last and not habit.get("dropped")
+             and not RISKY.search(command) and not _banned(project, command)]
+    # A one or two letter flag would match "I'm".
+    named = {w for command in found for w in notes.words(command) if len(w) > 2} - LAUNCHERS - notes.GENERIC
+    if not named & notes.words(said):
+        return ""
+    return ("forget-me-not: the last time the person wrote commands out for something like this, these were among "
+            f"them: {', '.join(f'`{command}`' for command in found)}. If this request means the same again, use their "
+            "commands for those steps, and still do everything else it asks.")

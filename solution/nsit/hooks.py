@@ -4,8 +4,8 @@ import subprocess
 import sys
 import time
 
-from . import (actions, capture, claudemd, clash, commits, enforce, ends, forget, guard, habits, incidents, lessons,
-               notes, notetaker, personal, recall, rules, store, tidy, upkeep)
+from . import (actions, capture, claudemd, clash, commits, enforce, ends, forget, guard, habits, ideas, incidents,
+               lessons, notes, notetaker, personal, recall, rules, store, tidy, upkeep)
 
 # Sent through the same hook as a person's words, but not typed by anyone.
 NOT_A_PERSON = ("<task-notification", "<system-reminder", "<command-name", "<local-command")
@@ -188,6 +188,13 @@ def prompt(data):
     # What was said for all projects makes no note in this one.
     topics = notes.topics(notes.load(project))
     raw = capture.raw_note(project, rest if mine_id else text, today, topics) if rest else None
+    floated = []
+    try:
+        # Looked up before this message's own sentences are kept: it cannot point back to itself.
+        floated = ideas.pointed_at(project, rest)
+        ideas.keep(project, rest, project.speaker(), today)
+    except Exception as error:  # the turn must still start
+        project.log(f"ideas failed: {type(error).__name__} {error}")
     with project.lock():
         session = project.read_session(session_id)
         _add_next_turn(project, session, rest)
@@ -200,7 +207,7 @@ def prompt(data):
         turn_id = data.get("prompt_id") or str(time.time())
         session["pending"].append({"id": turn_id, "day": today, "prompt": rest[:6000], "answer": "",
                                    "raw": raw_id, "at": time.time(), "broke": incidents.reported(rest),
-                                   "skip": not rest})
+                                   "skip": not rest, "floated": floated})
         session["last_raw"] = raw_id
         _new_request(session)
         if raw_id:
@@ -223,6 +230,7 @@ def prompt(data):
     try:
         habits.answered(project, offered, clean)
         habit, command = habits.at_prompt(project, clean)
+        habit = habit or habits.again(project, clean)
         broke = incidents.for_message(project, session_id, clean)
         with project.lock():
             session = project.read_session(session_id)
@@ -240,7 +248,7 @@ def prompt(data):
             asks = upkeep.ask_text(project)
         except Exception as error:  # the notes must still be shown
             project.log(f"proposals failed: {type(error).__name__} {error}")
-    parts = (mine, told, history, habit, broke, shown, asks)
+    parts = (mine, told, history, habit, broke, ideas.told(floated), shown, asks)
     return _context("UserPromptSubmit", "\n\n".join(part for part in parts if part))
 
 
