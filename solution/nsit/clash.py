@@ -119,9 +119,10 @@ def check(project, session_id, text, skip=None):
                         "be asked first, even though they asked for it: do not do the part that goes against it yet. "
                         "Tell them who said it, when and why, and end your reply with the question \"Still want to?\".")
         elif verdict == "applies" and rule and (not item.get("source") or _enforced(item)):
+            # Reporting the block alone leaves the person nothing to answer, so the reply must end on the question.
             told.append(f"This applies to the request. {rules.said(item)} Follow it. If the request cannot be done "
-                        "without going against it, ask the person first, quoting who, when and why, with a direct "
-                        "question.")
+                        "without going against it, even for another reason as well, quote who said it, when and why, "
+                        "and end your reply with a direct question: whether to go against it this once.")
         elif verdict == "once" and rule:
             passes.append(item["id"])
             asked = [a for a in asked if a != item["id"]]

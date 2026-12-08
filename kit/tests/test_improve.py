@@ -216,6 +216,11 @@ class Improve(unittest.TestCase):
         self.says("clash", {"items": [{"id": note_id, "verdict": "off"}]})
         self.assertIn("Plan changed", self.say("good news, the auditors signed this morning"))
 
+    def test_a_request_that_cannot_keep_a_rule_is_to_end_on_a_question(self):
+        note_id = self.rule()
+        self.says("clash", {"items": [{"id": note_id, "verdict": "applies"}]})
+        self.assertIn("end your reply with a direct question", self.say("fix the type in src/legacy/a.js"))
+
     def test_the_whole_note_arrives_with_the_message_it_applies_to(self):
         note_id = self.rule("Release with the wrapper", keep_out=[], no_commands=["publish"], match=["release"],
                             why="plain publish has no target", what="Run sh scripts/ship-wrapper.sh instead.")
