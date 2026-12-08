@@ -95,6 +95,12 @@ class Review(unittest.TestCase):
         self.file(".env", "ROOTPW=zebracat\nSIGNING=zebracrossing\n")
         self.assertLessEqual({"zebracat", "zebracrossing"}, set(redact.known_values(self.root)))
 
+    def test_a_setting_left_empty_does_not_stop_the_plugin(self):
+        # `NAME=` is how an ordinary .env.example looks; reading it must not take every hook down.
+        self.file(".env.example", "STOCK_REGION=\nAPI_KEY=\nexport TOKEN= \nDB_PASSWORD=\"correcthorse\"\n")
+        # assertTrue: a failing assertIn would print the list, which holds this machine's own tokens.
+        self.assertTrue("correcthorse" in redact.known_values(self.root))
+
     def test_every_env_and_package_login_file_is_left_out(self):
         for what in ("cat prod.env", "config/local.env", "/home/x/.pypirc", "cat .env.local", "app.env.production"):
             self.assertTrue(incidents.SECRET_PATH.search(what), what)

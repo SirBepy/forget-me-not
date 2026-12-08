@@ -368,7 +368,7 @@ def _file_values(path):
         key, eq, value = line.partition("=")
         if eq and re.match(r"^(?:export\s+)?[A-Za-z_][\w.:/@-]*\s*$", key):
             value = value.strip()
-            if value[:1] in "\"'":
+            if value.startswith(('"', "'")):
                 value = value[1:].split(value[0])[0]
             else:
                 value = value.split(" #")[0].strip()
