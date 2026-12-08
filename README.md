@@ -288,6 +288,16 @@ Both are also options of the plugin itself, under `/plugin`.
 - Notes live on the branch you are on. A separate branch for the knowledge is planned, not built.
 - There are no slash commands to list, end or pause rules. Say it to Claude, or edit the note.
 
+## How I steered Claude
+
+My main chat planned and handed each job to a helper agent. The full record is in [`.worklog/`](.worklog/).
+
+- **Research first.** Helpers studied existing tools and where they fall short before we picked a direction.
+- **Design by talking it through.** The idea I pushed for: linked notes by topic, hidden until the work touches them.
+- **Plans get challenged.** I had several agents review a plan and brought their suggestions back to myself to pick.
+- **A pass is not proof.** When our first six stories passed, I asked for harder tests, then fix rounds until they pass.
+- **Spend with care.** No rerunning a test without a reason, and a new feature is checked by three agents first.
+
 ## Tests
 
 ```
