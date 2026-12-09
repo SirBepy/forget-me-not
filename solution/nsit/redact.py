@@ -45,8 +45,34 @@ _IS = r"(?:(?<![\w-])(?:is|was|are|set to)(?![\w-])|=|:|->)"
 _FILLER = r"(?:(?:now|currently|actually|just|still|also|set to|changed to)\s+)*"
 _GAP = r"(?:[^\n.!?;]{0,30}?|[^\n.!?;,]{0,70}?)"
 # "the password is X", "passphrase: X": whatever follows is the value, however plain it looks.
-PASSWORD_SAID = re.compile(
-    r"(?i)\b(pass(?:word|wd|phrase|code)|pwd|pin code)s?\b" + _GAP + "(" + _IS + r")\s*" + _FILLER + _QUOTE + _VALUE)
+# Two patterns, so that "magic word: password is X" cannot use up "password" before it is read as a cue.
+PASSWORDS_SAID = [re.compile(
+    r"(?i)\b(" + words + r")s?\b" + _GAP + "(" + _IS + r")\s*(?::\s+)?" + _FILLER + _QUOTE + _VALUE) for words in (
+    r"pass(?:word|wd|phrase|code)|pwd|pin code",
+    r"(?<!-)pass phrase|pass-code|(?:magic|secret)[ -]?(?:word|phrase)(?!s)")]
+# A PIN is digits only, and "pin" is also what one does to a version: nothing but "for ..." may stand between the
+# word and "is", and a date, version or hash after it is no PIN.
+_DIGITS = r"((?!20[2-3]\d[01]\d[0-3]\d(?!\d))\d{4,12})(?![\w-]|\.\d)"
+_DOOR = r"(?:door|gate|alarm|entry|access|unlock)[ -]code"
+PINS = [re.compile(p) for p in (
+    r"(?i)\b(?:pin(?:[ -](?:code|number))?|" + _DOOR + r")s?\b"
+    r"(?:\s+(?:for|to|of|on|at)\b(?:[^\n.!?;,:=]|\.(?=\w)){0,60}?)?"
+    r"(?:\s*" + _IS + r"|'s\b|\s+(?:will be|has been (?:changed|set) to)|\s+-)\s*(?::\s*)?" + _FILLER + _QUOTE
+    + r"#?" + _DIGITS,
+    r"(?<![\w-])PIN " + _DIGITS,
+    r"(?i)\b(?:use|enter|type) (?:the )?pin(?: code)? " + _DIGITS,
+    r"(?<![\w.-])" + _DIGITS + r" is (?:the |our |my )(?:[a-z-]+ ){0,3}?(?:PIN|(?i:pin[ -](?:code|number)|" + _DOOR
+    + r"))\b",
+)]
+# "log in as ops with X", "sign in with X". Group 1 is the value.
+LOGIN_WITH = re.compile(
+    r"(?i)\b(?:log(?:s|ged|ging)?[ -]?(?:in|on)(?:to)?|sign(?:s|ed|ing)?[ -]?(?:in|on)(?:to)?|"
+    r"authenticat(?:e|es|ed|ing))\b(?:[^\n.!?;]|\.(?=\w)){0,80}?\b(?:with|using)\s*(?::\s*|\s)(?:the\s+)?"
+    + _QUOTE + _VALUE)
+# Written with a digit and no password: a product or browser and its number, "2.0", "2-factor", "host:3000".
+NO_PASSWORD = re.compile(
+    r"(?i)^(?:(?:office|microsoft|o|chrome|firefox|safari|edge|ios|android|python|php|java|saml|oauth|openid)"
+    r"-?\d{1,4}|\w*auth0\w*|web3\w*|x509\w*|aws4-\S*|\d+-[a-z]+|\S*\d\.\d+|\S*[:=]\S*)$")
 # "token: X", "the key is X": only a value that does not look like an ordinary word.
 KEY_SAID = re.compile(
     r"(?i)\b(?:token|secret|api[ _-]?key|access[ _-]?key|private[ _-]?key|key|credentials?|login)s?\b"
@@ -63,9 +89,10 @@ ASSIGNED = re.compile(
 CODE_VALUE = re.compile(
     r"^(?:[A-Za-z_]\w*(?:\??\.[A-Za-z_]\w*)+|[A-Za-z_][\w.]*[(\[](?:[A-Za-z_)\]][\w.()\[\]]*)?|string|boolean|number|varchar.*|required|input|password|"
     r"passwd)[)\],;]*$")
-CUE = re.compile(r"(?i)\b(?:pass(?:word|wd|phrase|code)s?|pwd|tokens?|secrets?|keys?|credentials?|creds)\b"
+CUE = re.compile(r"(?i)\b(?:pass(?:word|wd|phrase|code)s?|pass phrase|magic[ -]?words?|pwd|tokens?|secrets?|keys?|"
+                 r"credentials?|creds)\b"
                  r"|[A-Za-z]_(?:key|token|secret|password)\b")
-PASSWORD_WORD = re.compile(r"(?i)pass(?:word|wd|phrase|code)|pwd")
+PASSWORD_WORD = re.compile(r"(?i)pass(?:word|wd| ?phrase|code)|magic[ -]?word|pwd")
 # A line that holds one thing and nothing else, as a pasted value does.
 LONE = re.compile(r"^\s*(?:[-*>]\s+)?[`\"']*([^\s`\"']{4,})[`\"']*\s*$")
 FILE_NAME = re.compile(r"^(?:\.{0,2}/)?(?:[\w-]+/)*[\w.-]*\.[a-z]{1,5}$|^(?:\.{0,2}/)?(?:[a-zA-Z_-]+/)+[\w.-]*$")
@@ -136,6 +163,27 @@ def _looks_made(value):
 def _password_value(value):
     """After "PASSWORD=": anything but a placeholder word, code or a short number such as a minimum length."""
     return value.lower() not in ORDINARY and not CODE_VALUE.match(value) and not re.match(r"^\d{1,7}$", value)
+
+
+def _login_value(value, root):
+    """Letters with digits or a symbol, after "log in with": a plain word there is usually a way of logging in."""
+    made = any(c in "!#$%^&" for c in value) \
+        or (any(c.isdigit() for c in value) and any(c.isalpha() for c in value))
+    return (len(value) >= 6 and made and not value.startswith(("$", "<", "{", "-", "http"))
+            and not re.search(r"@[\w-]+\.\w", value) and not NAMES.match(value) and not NO_PASSWORD.match(value)
+            and not FILE_NAME.match(value) and not _is_commit(value, root) and not _test_id(value)
+            and not _plain_assignment(value))
+
+
+def _places(text, value):
+    """Where `value` stands in `text`. A PIN-sized number inside a longer one is another number."""
+    short = value.isdigit() and len(value) < 8
+    start = text.find(value)
+    while start != -1:
+        end = start + len(value)
+        if not (short and (text[max(0, start - 1):start].isdigit() or text[end:end + 1].isdigit())):
+            yield start
+        start = text.find(value, start + 1)
 
 
 def _entropy(text):
@@ -243,18 +291,18 @@ def find_spans(text, known=(), root=None):
     for pattern in [PEM] + SHAPES:
         spans += [m.span() for m in pattern.finditer(text)]
     for value in known:
-        start = text.find(value)
-        while start != -1:
-            spans.append((start, start + len(value)))
-            start = text.find(value, start + 1)
+        spans += [(start, start + len(value)) for start in _places(text, value)]
     for pattern in COMMANDS:
         spans += [m.span(1) for m in pattern.finditer(text) if m.group(1).lower() not in ORDINARY]
-    for m in PASSWORD_SAID.finditer(text):
+    for m in (m for p in PASSWORDS_SAID for m in p.finditer(text)):
         value = m.group(3).rstrip(".!?:)")
-        ordinary = NOT_A_PASSPHRASE if m.group(1).lower() == "passphrase" else ORDINARY
+        ordinary = NOT_A_PASSPHRASE if m.group(1).lower() in ("passphrase", "pass phrase") else ORDINARY
         code = m.group(2) in ("=", ":") and CODE_VALUE.match(m.group(3))
         if len(value) >= 4 and value.lower() not in ordinary and not code:
             spans.append(m.span(3))
+    for pattern in PINS:
+        spans += [m.span(1) for m in pattern.finditer(text)]
+    spans += [m.span(1) for m in LOGIN_WITH.finditer(text) if _login_value(m.group(1).rstrip(".!?:)"), root)]
     for m in KEY_SAID.finditer(text):
         if _looks_made(m.group(1).rstrip(".!?:)")):
             spans.append(m.span(1))
@@ -288,11 +336,18 @@ def carried(text, spans):
     A plain word flagged by a loose rule drops its own sentence only, or "disabled" would vanish everywhere. A
     plain word does carry when it was plainly given: "password is X", "DB_PASSWORD=X", "sshpass -p X".
     """
-    given = [m.group(3) for m in PASSWORD_SAID.finditer(text) if not text[m.end(1):m.start(2)].strip("s \t\"'`*")]
-    given += [m.group(1) for p in [PASSWORD_ASSIGNED] + COMMANDS for m in p.finditer(text)]
+    given = [m.group(3) for p in PASSWORDS_SAID for m in p.finditer(text)
+             if not text[m.end(1):m.start(2)].strip("s \t\"'`*")]
+    given += [m.group(1) for p in [PASSWORD_ASSIGNED] + COMMANDS + PINS for m in p.finditer(text)]
     flagged = {text[a:b].rstrip(".!?:)") for a, b in spans}
     plain = {value.rstrip(".!?:)") for value in given}
     return {v for v in flagged if len(v) >= 4 and (v in plain or _looks_made(v) or len(v) >= 12)}
+
+
+def lasting(text, spans):
+    """The carried values that stay secret for the rest of the chat: six characters, or a PIN. A PIN that reads as a
+    year is left out: guarded, it would stop every dated note from being written."""
+    return {v for v in carried(text, spans) if (len(v) >= 6 or v.isdigit()) and not re.match(r"^(?:19|20)\d\d$", v)}
 
 
 def redact(text, known=(), root=None):
@@ -310,7 +365,7 @@ def redact(text, known=(), root=None):
     out = []
     for start, end in sentences(text):
         part = text[start:end]
-        if any(a < end and b > start for a, b in spans) or any(v in part for v in values):
+        if any(a < end and b > start for a, b in spans) or any(True for v in values for _ in _places(part, v)):
             dropped += 1
             out.append(WITHHELD + ("\n" if part.endswith("\n") else ""))
         else:
@@ -436,8 +491,8 @@ def _said_values(transcript, root):
     _check_commits("\n".join(texts), root)
     values = set()
     for text in texts:
-        values.update(v for v in carried(text, find_spans(text, (), root)) if 6 <= len(v) <= 200)
-    return [v for v in values if _worth_guarding(v)]
+        values.update(v for v in lasting(text, find_spans(text, (), root)) if len(v) <= 200)
+    return [v for v in values if v.isdigit() or _worth_guarding(v)]
 
 
 def known_values(root, transcript=None):

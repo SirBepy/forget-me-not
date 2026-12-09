@@ -8,6 +8,8 @@ import os
 
 from . import claudemd, notes, personal, store
 
+# Under the notes' archive folder.
+ARCHIVE = "CLAUDE-md.md"
 DAY_NAMES = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
 
 
@@ -64,28 +66,36 @@ def mark(project, rule_id, add=(), **values):
         project.write_state("ledger", ledger)
 
 
+def archive_line(project, entry):
+    """Adds one line to the record of what happened to CLAUDE.md lines. The caller holds the lock."""
+    path = os.path.join(project.knowledge, "archive", ARCHIVE)
+    try:
+        # newline="" keeps Windows line endings as they are.
+        with open(path, encoding="utf-8", newline="") as handle:
+            text = handle.read()
+    except FileNotFoundError:
+        text = "# Changes to CLAUDE.md lines\n\nNever loaded on its own. Search it when history is needed.\n\n"
+    project.write(path, f"{text}- {entry}\n")
+
+
 def history(project, item, entry, status=None):
-    """Writes a dated line to the note of a rule or decision. A CLAUDE.md line gets a note of its own for this."""
+    """Writes a dated line to the note of a rule or decision. A CLAUDE.md line has no note: it goes to the archive."""
     entry = project.clean(entry)[0]
     if item.get("personal"):
         personal.amend(project, item["id"], entry)
         return
     try:
         with project.lock():
-            note_id = item["id"]
-            if item.get("source") and not os.path.exists(os.path.join(project.knowledge, note_id + ".md")):
-                notes.save(project, {
-                    "type": "fact", "status": "noted", "title": f"Changes to a {item['source']} rule: {item['title'][:80]}",
-                    "what": f"{item['source']} says: {item['title']}", "why": item.get("why"),
-                    "who": item.get("who") or "the project", "when": item.get("when") or store.today(),
-                    "said_by": item.get("who") or "the project", "said_on": item.get("when") or store.today(),
-                    "folders": item.get("folders", []) + item.get("keep_out", []), "match": item.get("match", [])},
-                    note_id)
-            notes.amend(project, note_id, entry, None if item.get("source") else status)
+            if item.get("source"):
+                by = f" (written by {item['who']} on {item['when']})" if item.get("who") else ""
+                archive_line(project, f"{store.today()}, {item['source']}{by}: \"{item['title']}\" "
+                                      f"{notes.one_line(entry)}")
+            else:
+                notes.amend(project, item["id"], entry, status)
     except store.SecretFound:
         project.log("a history line was not written: it held something secret")
-    except OSError as error:
-        project.log(f"a history line was not written: {error}")
+    except (OSError, UnicodeError) as error:
+        project.log(f"a history line was not written: {type(error).__name__}")
 
 
 def end(project, rule, reason, by="code"):

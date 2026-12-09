@@ -11,7 +11,7 @@ import re
 
 from . import cards, claudemd, ends, notes, redact, rules, store
 
-ARCHIVE = "CLAUDE-md.md"
+ARCHIVE = rules.ARCHIVE
 NAME = "forget-me-not"
 REPO = "SirBepy/forget-me-not"
 SETTINGS = ('"extraKnownMarketplaces": {"%s": {"source": {"source": "github", "repo": "%s"}}}, '
@@ -24,6 +24,9 @@ MAX_NEW = 300
 CUT = 500
 # Proposals put to the person at once.
 ASKS = 6
+AGAINST = re.compile(r"(?i)\b(?:never|not|no longer|fails?|broken|instead|avoid|deprecated|stop|rather than)\b|n['’]t\b")
+MACHINE = re.compile(r"(?:^|[\s=:\"'])(?:/|[A-Za-z]:)|/(?:home|Users|root|mnt|tmp)/|~")
+TOOK_BACK = "the command it was changed to give no longer holds"
 BULLET = re.compile(r"\s*(?:[-*+]|\d+\.)\s")
 
 
@@ -71,13 +74,8 @@ def _is_wrapped(project, name, number, old):
 
 
 def _archive(project, name, old, new, why):
-    path = os.path.join(project.knowledge, "archive", ARCHIVE)
-    try:
-        text = _read(path)
-    except OSError:
-        text = "# Replaced and retired CLAUDE.md lines\n\nNever loaded on its own. Search it when history is needed.\n\n"
     now = f'now "{new}"' if new else "removed"
-    project.write(path, f'{text}- {store.today()}, {name}: was "{old}", {now}. {notes.one_line(why)[:200]}\n')
+    rules.archive_line(project, f'{store.today()}, {name}: was "{old}", {now}. {notes.one_line(why).replace('"', "'")[:200]}')
 
 
 def edit(project, name, number, old, new, why):
@@ -107,15 +105,6 @@ def edit(project, name, number, old, new, why):
     except (OSError, store.SecretFound, UnicodeError) as error:
         project.log(f"{name} was not changed: {type(error).__name__}")
         return False
-    note_id = claudemd.line_id(name, old)
-    still = any(claudemd.bare(line) == old for line in lines)
-    if not still and os.path.exists(os.path.join(project.knowledge, note_id + ".md")):
-        entry = f"Replaced in {name} on {store.today()} by: {new}" if new else f"Removed from {name} on {store.today()}."
-        try:
-            with project.lock():
-                notes.amend(project, note_id, entry)
-        except (OSError, store.SecretFound):
-            pass
     # The plugin's own edit is not news for the tidy pass.
     from . import tidy
     tidy.seen(project)
@@ -259,15 +248,42 @@ def _proven(project, line, new, why, twice=False):
     return ""
 
 
+def rewrite(project, failed, fix, why):
+    """A lesson learned here: a CLAUDE.md line giving the command that failed now gives the one that worked."""
+    # A path of this machine does not belong in a file the team shares.
+    if not failed or not fix or MACHINE.search(fix) or "`" in fix \
+            or project.clean(fix)[0] != fix:
+        return
+    for line in claudemd.lines(project):
+        rule_id, name, _, old = line
+        new = SPAN.sub(lambda m: f"`{fix}`" if " ".join(m[1].split()) == failed else m[0], old)
+        # A line that speaks against the command, or already gives the other one, says what it should.
+        if new == old or fix in SPAN.findall(old) or AGAINST.search(SPAN.sub("", old)) or _blocks(project, rule_id):
+            continue
+        _carry(project, rule_id, claudemd.line_id(name, new), [(failed, fix)])
+        _proven(project, line, new, f"`{failed}` failed here and `{fix}` worked: {why}")
+
+
 def unwrite(project, failed, fix, why):
     """Takes back a line the plugin itself rewrote from the command that failed to one that no longer holds."""
     failed, fix = (" ".join(str(text).split()) for text in (failed, fix))
-    try:
-        history = _read(os.path.join(project.knowledge, "archive", ARCHIVE))
-    except (OSError, UnicodeError):
-        return
     if not failed or not fix:
         return
+    # A change still waiting for the person is not asked for any more.
+    with project.lock():
+        kept = project.read_state("proposals")
+        over = [key for key, item in kept.items() if not item.get("done") and f"`{failed}`" in item.get("old", "")
+                and f"`{fix}`" in item.get("new", "")]
+        for key in over:
+            item = kept.pop(key)
+            # Already carried out and not yet noticed: it goes to the archive, so it is taken back below.
+            if item["file"] and not _count(project, item["file"], item["old"]):
+                try:
+                    _archive(project, item["file"], item["old"], item["new"], item["why"])
+                except (OSError, store.SecretFound, UnicodeError):
+                    pass
+        if over:
+            project.write_state("proposals", kept)
 
     def names(command, text):
         return re.search(rf"(?<![\w-]){re.escape(command)}(?![\w-])", text)
@@ -276,12 +292,17 @@ def unwrite(project, failed, fix, why):
     if any(n.get("type") != "lesson" and n.get("status") == "noted" and names(fix, f"{n['title']} {n['body']}")
            for n in notes.load(project).values()):
         return
-    wrote = {(name, new): old for name, old, new in
-             re.findall(r'(?m)^- [\d-]+, (.+?): was "(.*)", now "(.*)"\.', history)}
+    try:
+        history = _read(os.path.join(project.knowledge, "archive", ARCHIVE))
+    except (OSError, UnicodeError):
+        return
+    # A take-back is no rewrite: undoing it would put the broken command in again.
+    wrote = {(name, new): old for name, old, new, because in
+             re.findall(r'(?m)^- [\d-]+, (.+?): was "(.*)", now "(.*)"\.(.*)$', history) if TOOK_BACK not in because}
     for line in claudemd.lines(project):
         old = wrote.get((line[1], line[3]))
         if old and names(failed, old) and names(fix, line[3]) and not names(fix, old):
-            _proven(project, line, old, f"the command it was changed to give no longer holds: {why}")
+            _proven(project, line, old, f"{TOOK_BACK}: {why}")
 
 
 def _renames(project):
