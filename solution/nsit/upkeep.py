@@ -11,7 +11,7 @@ import re
 
 from . import claudemd, ends, notes, redact, rules, store
 
-ARCHIVE = "CLAUDE-md.md"
+ARCHIVE = rules.ARCHIVE
 NAME = "forget-me-not"
 REPO = "SirBepy/forget-me-not"
 SETTINGS = ('"extraKnownMarketplaces": {"%s": {"source": {"source": "github", "repo": "%s"}}}, '
@@ -71,13 +71,8 @@ def _is_wrapped(project, name, number, old):
 
 
 def _archive(project, name, old, new, why):
-    path = os.path.join(project.knowledge, "archive", ARCHIVE)
-    try:
-        text = _read(path)
-    except OSError:
-        text = "# Replaced and retired CLAUDE.md lines\n\nNever loaded on its own. Search it when history is needed.\n\n"
     now = f'now "{new}"' if new else "removed"
-    project.write(path, f'{text}- {store.today()}, {name}: was "{old}", {now}. {notes.one_line(why)[:200]}\n')
+    rules.archive_line(project, f'{store.today()}, {name}: was "{old}", {now}. {notes.one_line(why)[:200]}')
 
 
 def edit(project, name, number, old, new, why):
@@ -107,15 +102,6 @@ def edit(project, name, number, old, new, why):
     except (OSError, store.SecretFound, UnicodeError) as error:
         project.log(f"{name} was not changed: {type(error).__name__}")
         return False
-    note_id = claudemd.line_id(name, old)
-    still = any(claudemd.bare(line) == old for line in lines)
-    if not still and os.path.exists(os.path.join(project.knowledge, note_id + ".md")):
-        entry = f"Replaced in {name} on {store.today()} by: {new}" if new else f"Removed from {name} on {store.today()}."
-        try:
-            with project.lock():
-                notes.amend(project, note_id, entry)
-        except (OSError, store.SecretFound):
-            pass
     # The plugin's own edit is not news for the tidy pass.
     from . import tidy
     tidy.seen(project)

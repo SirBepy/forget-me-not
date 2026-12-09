@@ -218,7 +218,7 @@ flowchart LR
 | Path | What | In git |
 |---|---|---|
 | `knowledge/*.md` | One note per file, with `[[links]]`. Open the folder in Obsidian to see the graph. | committed |
-| `knowledge/archive/` | Earlier versions of notes and replaced `CLAUDE.md` lines. Never loaded on its own. | committed |
+| `knowledge/archive/` | Earlier versions of notes, and what happened to `CLAUDE.md` lines (replaced, ended, set aside once). Never loaded on its own. | committed |
 | `knowledge/.state/` | Turns waiting to be filed, the last two turns and a short summary per session (all redacted), which notes were shown, how often each rule was broken, which commands failed and when, what broke and how it was fixed, the commands you tend to ask for, ideas you left open, how `CLAUDE.md` lines were read, changes still to propose, content hashes of guarded files, a count and cost of model calls, an error log. | ignored by its own `.gitignore` |
 | `~/.claude/forget-me-not/` (or under `CLAUDE_CONFIG_DIR`) | Your preferences for all projects, in which projects you dropped one, and the count about teammates' failures. | outside the project, ignored by its own `.gitignore` |
 | `CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md` | Only the line changes and the `@AGENTS.md` line described above, and the teammate line if you accept that offer. | yours |

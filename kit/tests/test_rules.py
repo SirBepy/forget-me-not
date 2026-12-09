@@ -318,6 +318,29 @@ class Rules(unittest.TestCase):
         self.says("clash", {"items": [{"id": line, "verdict": "applies"}]})
         self.assertNotIn("This applies", self.say("run the tests"))
 
+    def test_what_happens_to_a_claude_md_line_is_archived_and_makes_no_note(self):
+        self.file("CLAUDE.md", "- Never edit `src/generated/` by hand.\n")
+        self.file("src/generated/api.js")
+        self.tool(command="rm src/generated/api.js")
+        self.assertIn("Plan changed", self.say("yes, do it"))
+        line = rules.active(self.project)[0]
+        self.says("clash", {"items": [{"id": line["id"], "verdict": "off"}]})
+        self.say("the generated folder is free now, edit it", number=2)
+        self.assertEqual(rules.active(self.project), [])
+        rules.history(self.project, line, "Changed on " + DAY + " by Ana")
+        self.assertEqual(list(pathlib.Path(self.root, "knowledge").glob("md-*.md")), [])
+        text = pathlib.Path(self.root, "knowledge", "archive", "CLAUDE-md.md").read_text()
+        for part in ("Never edit `src/generated/` by hand.", "for this one request only: \"yes, do it\"",
+                     "Ended on " + store.today(), "the generated folder is free now", "Changed on " + DAY):
+            self.assertIn(part, text)
+
+    def test_an_archive_saved_in_another_encoding_does_not_break_an_exception(self):
+        self.file("CLAUDE.md", "- Never edit `src/generated/` by hand.\n")
+        self.file("knowledge/archive/CLAUDE-md.md")
+        pathlib.Path(self.root, "knowledge", "archive", "CLAUDE-md.md").write_bytes(b"caf\xe9\n")
+        self.tool(command="rm src/generated/api.js")
+        self.assertIn("Plan changed", self.say("yes, do it"))
+
     def test_a_secret_with_a_bracket_stays_out_of_a_failure(self):
         value = "Xy9" + "(qLm22pw"
         self.file(".env", f"DB_PASSWORD={value}\n")
