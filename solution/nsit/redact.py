@@ -70,7 +70,8 @@ LOGIN_WITH = re.compile(
     r"(?i)\b(?:log(?:s|ged|ging)?[ -]?(?:in|on)(?:to)?|sign(?:s|ed|ing)?[ -]?(?:in|on)(?:to)?|"
     r"authenticat(?:e|es|ed|ing))\b"
     # Only an account or a place may stand in between: "the login page with Material3" is no login.
-    r"(?:(?:(?<=into)|\s+(?:as|to|into|at))\s(?:[^\n.!?;,:]|\.(?=\w)){0,60}?)?\s+(?:with|using)\s*(?::\s*|\s)(?:the\s+)?"
+    r"(?:(?:(?<=into)|\s+(?:as|to|into|at|on|via|there|here)\b)(?:[^\n.!?;,:]|\.(?=\w)|:(?=[/\d])){0,60}?)?"
+    r",?\s+(?:with|using)\s*(?::\s*|\s)(?:the\s+)?"
     + _QUOTE + _VALUE)
 # Written with a digit and no password: a product or browser and its number, "2.0", "2-factor", "host:3000".
 NO_PASSWORD = re.compile(

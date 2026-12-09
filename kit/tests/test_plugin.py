@@ -98,6 +98,13 @@ class Redact(unittest.TestCase):
                 ("The door PIN is #4471.", "4471"), ("Door PIN - 4471.", "4471"),
                 ("Use pin 4471 on the server room door.", "4471"), ("4471 is the server-room PIN.", "4471"),
                 ("Log in as ops using hunter2blue.", "hunter2blue"),
+                ("Log in to https://staging.acme.test with Hunter2pass", "Hunter2pass"),
+                ("Log in to staging.acme.test:8080 with Hunter2pass", "Hunter2pass"),
+                ("Log in to http://localhost:3000 as admin with Hunter2pass", "Hunter2pass"),
+                ("Log in on staging with Hunter2pass", "Hunter2pass"),
+                ("You can log in there with Hunter2pass", "Hunter2pass"),
+                ("Log in via ssh with Hunter2pass", "Hunter2pass"),
+                ("Log in to the box as root, using Hunter2pass", "Hunter2pass"),
                 ("Log in as ops with: hunter2blue.", "hunter2blue")):
             self.gone(text, secret)
         clean = self.gone("The door PIN is 4471.\nI typed 4471 twice.", "4471")
