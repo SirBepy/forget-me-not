@@ -37,6 +37,10 @@ TEMPORARY = re.compile(
 CORRECTED = re.compile(r"(?i)\b(?:works (?:again|now|fine)|(?:is|are) working (?:again|now)|(?:is|was|has been|got) "
                        r"(?:now )?fixed|(?:i|we)(?:'ve| have)? fixed|(?:is|should be) fine now)\b")
 
+# The command ran and something else broke: no ground for rewording the line that gives it.
+ELSEWHERE = re.compile(r"(?i)\bdaemon\b|cannot find module|module not found|\bassert(?:ionerror)?\b|"
+                       r"\b[1-9]\d* (?:tests? )?(?:failed|failing)\b|\btests? failed\b")
+
 # A line a program prints when it breaks. Only a hint: the note-taker says whether the command really failed.
 BROKE = re.compile(r"(?im)^(?:[\w./-]+: )?(?:error|fatal)\b|command not found|: not found$|no such file or directory|"
                    r"^traceback \(most recent")
@@ -224,6 +228,7 @@ def _record(project, command, error):
         same = old.get("error") == last and old.get("tree") == tree
         records[command] = {"days": (old.get("days", []) + [store.today()])[-KEEP:], "error": last,
                             "temporary": bool(TEMPORARY.search(error)), "tree": tree,
+                            "elsewhere": bool(ELSEWHERE.search(error)),
                             "strikes": old.get("strikes", 0) + 1 if same else 1,
                             "scripts": _scripts_stamp(project, command)}
         project.write_state("commands", {key: records[key] for key in list(records)[-40:]})
@@ -423,7 +428,8 @@ def _banned(project, command):
                if rules.applies_today(rule))
 
 
-def _write(project, item, command, fix, speaker, today):
+def _write(project, item, command, fix, speaker, today, as_ran=True):
+    """`as_ran` is False when `fix` is not spelled as it ran: its quotes are gone."""
     title = project.clean(str(item.get("title") or ""))[0].strip()
     why = project.clean(str(item.get("why") or ""))[0].strip()
     if not title or "[withheld]" in title:
@@ -449,7 +455,7 @@ def _write(project, item, command, fix, speaker, today):
     # A failure that passes by itself says nothing about how the command is written.
     # No record left means it worked again since.
     record = project.read_state("commands").get(_alone(command) or command)
-    if _alone(fix) and record and not record.get("temporary"):
+    if as_ran and _alone(fix) and record and not (record.get("temporary") or record.get("elsewhere")):
         upkeep.rewrite(project, command, fix, note["why"] or title)
 
 
@@ -479,7 +485,7 @@ def save_hidden(project, items, turns, speaker, today):
         if command in chained and fix in ran and fix != command:
             error = _clean_error(project, item.get("error") or "")
             _record(project, command, error)
-            _write(project, item, command, fix, speaker, today)
+            _write(project, item, command, fix, speaker, today, as_ran=False)
 
 
 def at_prompt(project, said):

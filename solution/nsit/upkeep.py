@@ -24,7 +24,8 @@ MAX_NEW = 300
 CUT = 500
 # Proposals put to the person at once.
 ASKS = 6
-AGAINST = re.compile(r"(?i)\b(?:never|not|no longer|fails?|broken|instead|avoid|deprecated|stop|rather than)\b|n['’]t\b")
+AGAINST = re.compile(r"(?i)\b(?:never|no|not|old|replaced|fails?|broken|instead|avoid|deprecated|stop|rather than)\b|"
+                     r"n['’]t\b")
 MACHINE = re.compile(r"(?:^|[\s=:\"'])(?:/|[A-Za-z]:)|/(?:home|Users|root|mnt|tmp)/|~")
 TOOK_BACK = "the command it was changed to give no longer holds"
 BULLET = re.compile(r"\s*(?:[-*+]|\d+\.)\s")
@@ -75,7 +76,9 @@ def _is_wrapped(project, name, number, old):
 
 def _archive(project, name, old, new, why):
     now = f'now "{new}"' if new else "removed"
-    rules.archive_line(project, f'{store.today()}, {name}: was "{old}", {now}. {notes.one_line(why).replace('"', "'")[:200]}')
+    # A double quote in the reason would be read as part of the line when it is taken back.
+    said = notes.one_line(why).replace('"', "'")[:200]
+    rules.archive_line(project, f'{store.today()}, {name}: was "{old}", {now}. {said}')
 
 
 def edit(project, name, number, old, new, why):

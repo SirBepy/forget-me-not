@@ -3,12 +3,13 @@ import datetime
 import os
 import pathlib
 import shutil
+import tokenize
 import unittest
 from unittest import mock
 
 import test_plugin  # also puts the plugin on sys.path
 import test_rules
-from nsit import actions, capture, claudemd, forget, ideas, notes, notetaker, redact, rules, store, upkeep
+from nsit import actions, capture, claudemd, forget, ideas, lessons, notes, notetaker, redact, rules, store, upkeep
 
 BORROWED = ("setUp", "hook", "context", "kept", "says", "run_hook", "rule", "file", "git", "tool", "decision", "say")
 
@@ -39,10 +40,11 @@ class Improve(unittest.TestCase):
     def lessons(self, status="noted"):
         return [n for n in notes.load(self.project).values() if n["type"] == "lesson" and n["status"] == status]
 
-    def learn(self, command="sh scripts/report.sh", fix="sh scripts/report.sh --depot north"):
+    def learn(self, command="sh scripts/report.sh", fix="sh scripts/report.sh --depot north",
+              error="error: nothing selected"):
         self.file("scripts/report.sh", "exit 3\n")
         self.say("build the report")
-        self.fail_(command, "Exit code 3\nerror: nothing selected")
+        self.fail_(command, f"Exit code 3\n{error}")
         self.work(fix)
         self.says("notes", {"notes": [], "raw": [], "summary": "report", "lessons": [
             {"k": 1, "title": "Give the report a depot", "why": "Without one it selects nothing."}]})
@@ -222,6 +224,48 @@ class Improve(unittest.TestCase):
             with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
                 self.learn()
             self.assertEqual(self.md(), old)
+
+    def test_a_failure_from_elsewhere_or_a_line_that_calls_the_command_old_changes_nothing(self):
+        for old, error in (("- No `sh scripts/report.sh` here, CI builds it.\n", "error: nothing selected"),
+                           ("- Old way, replaced: `sh scripts/report.sh`.\n", "error: nothing selected"),
+                           ("- Build with `sh scripts/report.sh`.\n", "Error: Cannot find module 'x'\n  at y\nNode.js"),
+                           ("- Build with `sh scripts/report.sh`.\n", "Cannot connect to the Docker daemon at z"),
+                           ("- Build with `sh scripts/report.sh`.\n", "2 failed, 40 passed")):
+            shutil.rmtree(os.path.join(self.root, "knowledge"), ignore_errors=True)
+            self.file("CLAUDE.md", old)
+            self.read_lines()
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
+                self.learn(error=error)
+            self.assertEqual(self.md(), old, error)
+
+    def test_a_command_read_out_of_a_chain_never_reaches_claude_md(self):
+        # Its quotes are gone by then, so writing it would give the team a broken command.
+        old = "- Build with `sh scripts/report.sh`.\n"
+        self.file("CLAUDE.md", old)
+        self.read_lines()
+        turns = [{"chains": [{"command": "sh scripts/report.sh; ls"}], "worked": ["pytest -k not slow"]}]
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
+            lessons.save_hidden(self.project, [{"command": "sh scripts/report.sh", "fix": 'pytest -k "not slow"',
+                                                "error": "error: gone", "title": "Use pytest", "why": "x"}],
+                                turns, "me", store.today())
+        self.assertEqual(len(self.lessons()), 1)
+        self.assertEqual(self.md(), old)
+
+    def test_the_plugin_reads_on_the_oldest_python_the_readme_names(self):
+        # 3.12 allows an f-string to reuse its own quote inside the braces; older ones fail to import the file.
+        if not hasattr(tokenize, "FSTRING_START"):
+            return  # an older Python fails at the imports above
+        for path in pathlib.Path(upkeep.__file__).parent.glob("*.py"):
+            inside = []
+            with open(path, "rb") as handle:
+                for token in tokenize.tokenize(handle.readline):
+                    if token.type == tokenize.FSTRING_END:
+                        inside.pop()
+                    elif token.type in (tokenize.STRING, tokenize.FSTRING_START):
+                        quote = token.string.lstrip("rRbBuUfF")[0]
+                        self.assertNotIn(quote, inside, f"{path.name}:{token.start[0]}")
+                        if token.type == tokenize.FSTRING_START:
+                            inside.append(quote)
 
     def test_an_ended_lesson_takes_back_the_claude_md_line_it_changed(self):
         self.file("CLAUDE.md", "- Build the report with `sh scripts/report.sh`.\n")
