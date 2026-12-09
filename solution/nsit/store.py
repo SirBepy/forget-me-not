@@ -100,7 +100,7 @@ class Project:
     def learn(self, text):
         """Values flagged anywhere in `text` stay secret everywhere else, with or without a telling word."""
         spans = redact.find_spans(text, self.known, self.root)
-        found = [v for v in redact.carried(text, spans) if len(v) >= 6]
+        found = redact.lasting(text, spans)
         self._known = sorted(set(self.known) | set(found), key=len, reverse=True)
 
     def clean(self, text):

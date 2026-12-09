@@ -267,7 +267,9 @@ plugin's calls, which stay on Sonnet unless `NSIT_MODEL` says otherwise.
 Plain code scans everything before it is written or sent:
 
 - known key shapes, private key blocks, passwords inside URLs and on command lines
-- whatever follows "password is" or `DB_PASSWORD=`, and key-like values after "token:", `API_KEY=` and the like
+- whatever follows "password is", "the magic word is" or `DB_PASSWORD=`, and key-like values after "token:",
+  `API_KEY=` and the like
+- the digits after "the door PIN is", and a letter-and-digit value after "log in as ops with"
 - long random strings, and letter-and-digit values in a sentence that talks about a key or password
 - every value in the project's `.env*`, key and credential files and in secret-named environment variables, except
   ordinary settings: a port, a mode, a region or a host name, judged by the setting's name and the value's shape, and

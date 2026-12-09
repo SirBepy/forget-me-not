@@ -78,6 +78,85 @@ class Redact(unittest.TestCase):
             self.gone(text, "abc123def456" if "abc123" in text else "bluebananas")
         self.gone("The passphrase is correct horse battery staple", "horse")
 
+    def test_secrets_said_without_the_word_password(self):
+        for text, secret in (
+                ("Log in to the vendor portal as ops with hunter2blue, it is shared.", "hunter2blue"),
+                ("Sign in with hunter2blue.", "hunter2blue"),
+                ("SSH is off, so log into portal.vendor.local as ops with 'Kestrel#night'.", "Kestrel#night"),
+                ("The door PIN for the server room is 4471.", "4471"),
+                ("Door code: 90210", "90210"),
+                ("Use PIN 4471 at the gate.", "4471"),
+                ("4471 is the server room PIN.", "4471"),
+                ("The alarm PIN:\n4471\n", "4471"),
+                ("Tell the bot the magic word is pumpernickel42 when it asks.", "pumpernickel42"),
+                ("The magic word is pumpernickel.", "pumpernickel"),
+                ("The pass phrase is correct horse battery staple", "horse"),
+                ("The magic word for the bot, in case it asks: pumpernickel42", "pumpernickel42"),
+                ("The magic word is: pumpernickel.", "pumpernickel"), ("The password is: bluebananas", "bluebananas"),
+                ("The magic phrase is pumpernickel42.", "pumpernickel42"), ("The door PIN's 4471.", "4471"),
+                ("The door PIN has been changed to 4471.", "4471"), ("The door PIN will be 4471.", "4471"),
+                ("The door PIN is #4471.", "4471"), ("Door PIN - 4471.", "4471"),
+                ("Use pin 4471 on the server room door.", "4471"), ("4471 is the server-room PIN.", "4471"),
+                ("Log in as ops using hunter2blue.", "hunter2blue"),
+                ("Log in as ops with: hunter2blue.", "hunter2blue")):
+            self.gone(text, secret)
+        clean = self.gone("The door PIN is 4471.\nI typed 4471 twice.", "4471")
+        self.assertNotIn("twice", clean)
+
+    def test_a_new_cue_does_not_hide_the_word_password_after_it(self):
+        for text in ("Magic word: password is kestrel.", "magic word: pwd is kestrel",
+                     "Secret phrase = password is purple kestrel."):
+            self.gone(text, "kestrel")
+
+    def test_a_pin_that_reads_as_a_year_does_not_guard_every_date(self):
+        project = store.Project(tempfile.gettempdir())
+        project.learn("The access code is 2026.")
+        self.assertEqual(project.clean("Released 2026-12-09.")[1], 0)
+
+    def test_one_dropped_sentence_does_not_take_the_whole_text(self):
+        for first, secret, last in (
+                ("You can log in now.", "The password is hunter2blue.", "Then build with node18alpine."),
+                ("We fixed the log in bug.", "The api key is Zx81kq92LmPq.", "Ship it with webpack5 now."),
+                ("Reset the PIN for staff.", "The password is hunter2blue.", "The new minimum length is 1000.")):
+            clean = redact.redact(f"{first} {secret} {last}")[0]
+            self.assertIn(first, clean)
+            self.assertIn(last, clean)
+
+    def test_a_pin_inside_a_longer_number_is_another_number(self):
+        clean = self.gone("The door PIN is 4471.\nBuild 144710 passed.", "PIN")
+        self.assertIn("Build 144710 passed.", clean)
+
+    def test_a_pin_said_in_the_chat_stays_secret_afterwards(self):
+        folder = tempfile.mkdtemp(prefix="nsit-pin-")
+        self.addCleanup(shutil.rmtree, folder, ignore_errors=True)
+        transcript = pathlib.Path(folder) / "chat.jsonl"
+        transcript.write_text(json.dumps({"message": {"content": "The door PIN is 4471."}}) + "\n")
+        project = store.Project(folder, str(transcript))
+        self.assertNotIn("4471", project.clean("Got it, 4471 for the server room.")[0])
+        project = store.Project(folder)
+        project.learn("The door PIN is 4471.")
+        self.assertNotIn("4471", project.clean("Got it, 4471 for the server room.")[0])
+
+    def test_look_alikes_of_a_pin_or_a_login_are_kept(self):
+        for text in ("The magic number is 42 in the spec.", "The LED pin is 13.", "We pinned the port, it is 5432.",
+                     "Pin the server to port 8080.", "We pin the port, the default is 5432.",
+                     "We pin Node, released in 2024.", "The pin for the icon set is 2024-11-02.",
+                     "2024 is the year we pin everything.", "The exit code is 1024.", "The error code: 4471",
+                     "We pin the PDF library to commit 4f9c2e1ab7d30586, later ones broke rounding on invoices.",
+                     "The pin for the PDF library is 4f9c2e1ab7d30586.",
+                     "Never delete test_refund_9f8e7d6c5b4a3210_rounds_down, it guards the Graz rounding bug.",
+                     "Log in and run test_refund_9f8e7d6c5b4a3210_rounds_down with spec-cart-7c41a9e2f0b8d356-empty.",
+                     "Users sign in with Google or GitHub.", "Sign in with OAuth2 through the portal.",
+                     "Admins log in with Office365 accounts.", "Log in as ops with the shared account.",
+                     "Log in with ops2@example.com first.", "Log in with scripts/login2.sh instead.",
+                     "The door code is in the vault.", "The pin for the base image is 20240115.",
+                     "Users sign in with OAuth2.0 through the gateway.", "Sign in with SAML2.0.",
+                     "We require users to sign in with 2-factor enabled.", "Log in at the dev server with localhost:3000.",
+                     "The client authenticates with AWS4-HMAC-SHA256 signing.", "Login on Safari fails with iOS17.2 only.",
+                     "You can sign in with the useAuth0 hook.", "The thread-safe word counter is implemented.",
+                     "The two-pass phrase tokenizer is slow.", "MediaWiki magic words are expanded at parse time."):
+            self.assertEqual(redact.redact(text), (text, 0), text)
+
     def test_note_names_are_not_secrets(self):
         for text in ("Related: [[rotate-api-tokens-every-90-days]]", "See knowledge/cache-keys-use-the-v2-prefix.md",
                      "mv knowledge/store-secrets-in-vault-since-2025.md knowledge/archive/",
