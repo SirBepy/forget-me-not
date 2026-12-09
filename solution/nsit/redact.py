@@ -56,7 +56,8 @@ _DIGITS = r"((?!20[2-3]\d[01]\d[0-3]\d(?!\d))\d{4,12})(?![\w-]|\.\d)"
 _DOOR = r"(?:door|gate|alarm|entry|access|unlock)[ -]code"
 PINS = [re.compile(p) for p in (
     r"(?i)\b(?:pin(?:[ -](?:code|number))?|" + _DOOR + r")s?\b"
-    r"(?:\s+(?:for|to|of|on|at)\b(?:[^\n.!?;,:=]|\.(?=\w)){0,60}?)?"
+    # A sentence that names a port is giving the port's number.
+    r"(?:\s+(?:for|to|of|on|at)\b(?:(?!\bports?\b)(?:[^\n.!?;,:=]|\.(?=\w))){0,60}?)?"
     r"(?:\s*" + _IS + r"|'s\b|\s+(?:will be|has been (?:changed|set) to)|\s+-)\s*(?::\s*)?" + _FILLER + _QUOTE
     + r"#?" + _DIGITS,
     r"(?<![\w-])PIN " + _DIGITS,
@@ -67,7 +68,9 @@ PINS = [re.compile(p) for p in (
 # "log in as ops with X", "sign in with X". Group 1 is the value.
 LOGIN_WITH = re.compile(
     r"(?i)\b(?:log(?:s|ged|ging)?[ -]?(?:in|on)(?:to)?|sign(?:s|ed|ing)?[ -]?(?:in|on)(?:to)?|"
-    r"authenticat(?:e|es|ed|ing))\b(?:[^\n.!?;]|\.(?=\w)){0,80}?\b(?:with|using)\s*(?::\s*|\s)(?:the\s+)?"
+    r"authenticat(?:e|es|ed|ing))\b"
+    # Only an account or a place may stand in between: "the login page with Material3" is no login.
+    r"(?:(?:(?<=into)|\s+(?:as|to|into|at))\s(?:[^\n.!?;,:]|\.(?=\w)){0,60}?)?\s+(?:with|using)\s*(?::\s*|\s)(?:the\s+)?"
     + _QUOTE + _VALUE)
 # Written with a digit and no password: a product or browser and its number, "2.0", "2-factor", "host:3000".
 NO_PASSWORD = re.compile(

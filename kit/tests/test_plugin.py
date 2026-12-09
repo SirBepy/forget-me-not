@@ -154,7 +154,11 @@ class Redact(unittest.TestCase):
                      "We require users to sign in with 2-factor enabled.", "Log in at the dev server with localhost:3000.",
                      "The client authenticates with AWS4-HMAC-SHA256 signing.", "Login on Safari fails with iOS17.2 only.",
                      "You can sign in with the useAuth0 hook.", "The thread-safe word counter is implemented.",
-                     "The two-pass phrase tokenizer is slow.", "MediaWiki magic words are expanded at parse time."):
+                     "The two-pass phrase tokenizer is slow.", "MediaWiki magic words are expanded at parse time.",
+                     "Build the login page with Material3.", "Style the login button with the bg-blue-500 class.",
+                     "Fix the sign in screen: replace the border with #ff0000.", "The login test fails with E401001.",
+                     "Logging on startup with log4j2.", "The service logs on every request with request_id1.",
+                     "Pin to Node 20 and note the default port is 3000.", "The pin for the dev server port is 5173."):
             self.assertEqual(redact.redact(text), (text, 0), text)
 
     def test_note_names_are_not_secrets(self):
