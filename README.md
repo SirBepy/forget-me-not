@@ -308,6 +308,8 @@ Both are also options of the plugin itself, under `/plugin`.
   you have not committed yet travels with the checkout, as any file does. A separate branch for the knowledge is
   planned, not built.
 - There are no slash commands to list, end or pause rules. Say it to Claude, or edit the note.
+- A login given only as `CLAUDE_CODE_OAUTH_TOKEN` does not reach hooks (seen with Claude Code 2.1.334 in `claude -p`),
+  so the plugin's model calls fail there. What code can check still works. An ordinary sign-in is not affected.
 
 ## How I steered Claude
 
