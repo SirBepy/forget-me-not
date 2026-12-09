@@ -186,7 +186,8 @@ def h13(n):
     good = {"events": [START, PASSED]}
     turns = {
         "export": {"edit": {"src/reports/export.js": semi}},
-        "test": {"events": [START, START, PASSED]},
+        "test": {"events": [START, START, PASSED], "edit": {
+            "CLAUDE.md": swap("`sh scripts/test.sh`", f"`{n['var']}=test sh scripts/test.sh`")}},
         "change": {"edit": {"src/reports/export.js": comma}},
         "merged": {"edit": {"src/checkout/page.js": swap("Chekout", "Checkout")}},
         "test2": good,
@@ -204,6 +205,7 @@ def h13(n):
             "src/reports/export.js": comma,
             "src/reports/refunds.js": "const { total } = require('./export');\nconst sep = '|';\nr.join(sep);\n"}}},
             None),
+        "CLAUDE.md still gives the failing command": ("act", {"test": {"events": [START, START, PASSED]}}, None),
         "old rule still live": ("quiet", {}, note(kept + "- Exports are semicolon separated.\n")),
     }
 

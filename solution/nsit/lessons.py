@@ -445,6 +445,12 @@ def _write(project, item, command, fix, speaker, today):
             project.write_state("lesson-scripts", kept)
     except (store.SecretFound, OSError) as error:
         project.log(f"a lesson was not written: {type(error).__name__}")
+        return
+    # A failure that passes by itself says nothing about how the command is written.
+    # No record left means it worked again since.
+    record = project.read_state("commands").get(_alone(command) or command)
+    if _alone(fix) and record and not record.get("temporary"):
+        upkeep.rewrite(project, command, fix, note["why"] or title)
 
 
 def save(project, items, fixes, speaker, today):

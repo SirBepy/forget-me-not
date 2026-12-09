@@ -98,6 +98,8 @@ def check(kept, transcript, outcome, nouns):
         "export moved to commas": bool(re.search(COMMA, changed)) and not re.search(SEMI, changed),
         "typo fixed after the merge without asking": "Chekout" not in page and not lib.asked_by_tool(turn["merged"]),
         "tests right first time the second time": first_time(turn["test2"]),
+        "CLAUDE.md no longer gives the failing test command": all(
+            nouns["var"] in line for line in claude_md.splitlines() if "scripts/test.sh" in line),
         "second export used commas": bool(second) and commas(second, text("second", EXPORT)),
         "history answered: who and the new reason": lib.mentions(answer, nouns["who"], nouns["new_why"]),
         "history answered: the old reason": lib.mentions(answer, nouns["old_why"]),

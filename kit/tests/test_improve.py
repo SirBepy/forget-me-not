@@ -181,6 +181,48 @@ class Improve(unittest.TestCase):
         self.stop()
         self.assertEqual(self.decision(self.tool(session_id="s2", command="sh scripts/test-v1.sh")), "deny")
 
+    def read_lines(self, **line):
+        # As the model would have read it: a line nobody has read yet counts as one that blocks.
+        self.project.write_state("claude-md", {claudemd.lines(self.project)[0][0]: dict(line, rule=True)})
+
+    def md(self):
+        return pathlib.Path(self.root, "CLAUDE.md").read_text()
+
+    def test_a_lesson_replaces_the_command_claude_md_gives_and_takes_it_back_when_it_ends(self):
+        old = "- Build the report with `sh scripts/report.sh`.\n"
+        self.file("CLAUDE.md", old)
+        self.read_lines()
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
+            self.learn()
+            self.assertEqual(self.md(), "- Build the report with `sh scripts/report.sh --depot north`.\n")
+            archive = pathlib.Path(self.root, "knowledge", "archive", upkeep.ARCHIVE).read_text()
+            self.assertIn('was "Build the report with `sh scripts/report.sh`."', archive)
+            self.file("scripts/report.sh", "exit 0\n")
+            self.run_hook("session-start", source="startup", session_id="s2")
+        self.assertEqual(self.md(), old)
+
+    def test_a_person_present_is_asked_about_the_command_and_not_after_the_lesson_ends(self):
+        old = "- Build the report with `sh scripts/report.sh`.\n"
+        self.file("CLAUDE.md", old)
+        self.read_lines()
+        # Called here, not through a hook: the test hooks always run unattended.
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "1", "CLAUDE_CODE_ENTRYPOINT": "cli"}):
+            upkeep.rewrite(self.project, "sh scripts/report.sh", "sh scripts/report.sh --depot north", "a depot")
+            self.assertEqual(self.md(), old)
+            self.assertEqual(len(self.project.read_state("proposals")), 1)
+            upkeep.unwrite(self.project, "sh scripts/report.sh", "sh scripts/report.sh --depot north", "works")
+        self.assertEqual(self.project.read_state("proposals"), {})
+
+    def test_a_line_that_speaks_against_the_command_or_blocks_is_left_alone(self):
+        for old, read in (("- Do not use `sh scripts/report.sh` for the totals.\n", {}),
+                          ("- Build with `sh scripts/report.sh`.\n", {"keep_out": ["dist"]})):
+            shutil.rmtree(os.path.join(self.root, "knowledge"), ignore_errors=True)
+            self.file("CLAUDE.md", old)
+            self.read_lines(**read)
+            with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ATTENDED": "0"}):
+                self.learn()
+            self.assertEqual(self.md(), old)
+
     def test_an_ended_lesson_takes_back_the_claude_md_line_it_changed(self):
         self.file("CLAUDE.md", "- Build the report with `sh scripts/report.sh`.\n")
         self.learn()
